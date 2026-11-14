@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node src/server.js",
     "start": "node src/server.js",
-    "test": "vitest run",
+    "test": "vitest run --fileParallelism=false",
     "lint": "eslint src tests --ext .js"
   },
   "dependencies": {

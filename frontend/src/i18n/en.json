@@ -1,0 +1,195 @@
+{
+  "brand": "Taima",
+  "tagline": "Master Data Finance Platform — TUI Group",
+  "nav": {
+    "login": "Sign In",
+    "register": "Requester Registration",
+    "logout": "Sign Out",
+    "vendor": "Vendor Portal",
+    "requester": "Requester Workspace",
+    "admin": "Administration"
+  },
+  "roles": {
+    "admin": "Administrator",
+    "requester": "Requester",
+    "vendor": "Vendor",
+    "agent": "Master Data Agent",
+    "manager": "Validation Manager"
+  },
+  "status": {
+    "DRAFT": "Draft",
+    "PENDING": "Pending",
+    "UNDER_REVIEW": "Under Review",
+    "MISSING_INFORMATION": "Missing Information",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "SENT": "Sent",
+    "USED": "Used",
+    "EXPIRED": "Expired",
+    "REVOKED": "Revoked",
+    "ACTIVE": "Active",
+    "PENDING_APPROVAL": "Pending Approval",
+    "DISABLED": "Disabled",
+    "LOCKED": "Locked"
+  },
+  "steps": {
+    "1": "Invitation Sent",
+    "2": "Profile In Progress",
+    "3": "Documents Uploaded",
+    "4": "Submitted",
+    "5": "Agent Review",
+    "6": "Manager Approval",
+    "7": "Closed"
+  },
+  "auth": {
+    "loginTitle": "Access the Platform",
+    "loginSubtitle": "Please enter your corporate credentials",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "signInButton": "Sign in",
+    "forgotPassword": "Forgot password?",
+    "noAccount": "Are you an internal requester?",
+    "registerLink": "Create requester account",
+    "registerTitle": "Internal Requester Registration",
+    "registerSubtitle": "Your account will be subject to admin verification",
+    "fullNameLabel": "Full name",
+    "phoneLabel": "Work phone (e.g. +33612345678)",
+    "projectsLabel": "Requested scopes / projects",
+    "submitRegister": "Create requester account",
+    "alreadyAccount": "Already have an account?",
+    "passwordStrength": "Password strength",
+    "passwordHint": "At least 12 characters with uppercase, lowercase, digit, and special symbol.",
+    "approvalPendingMsg": "Your account has been created. An administrator must approve it before you can sign in."
+  },
+  "vendor": {
+    "title": "Vendor Onboarding",
+    "subtitle": "Provide your corporate details, deposit supporting certificates, and track validation status.",
+    "completion": "Dossier Completion",
+    "actionRequiredTitle": "Action Required: Missing Information Requested",
+    "actionRequiredDesc": "The review agent requested the following clarifications:",
+    "tabs": {
+      "profile": "Company Profile",
+      "documents": "Certificates & Proofs",
+      "submit": "Review & Submission",
+      "timeline": "Timeline & Status"
+    },
+    "sections": {
+      "company": "Company Details",
+      "bank": "Bank Coordinates",
+      "contact": "Lead Contact"
+    },
+    "fields": {
+      "companyName": "Legal Company Name",
+      "legalForm": "Legal Form (e.g. SAS, Ltd, GmbH)",
+      "vatNumber": "VAT Number",
+      "registrationNumber": "Trade Registration / SIRET",
+      "addressLine": "Headquarters Address",
+      "postalCode": "Postal Code",
+      "city": "City",
+      "country": "Country",
+      "iban": "IBAN",
+      "swiftBic": "SWIFT / BIC Code",
+      "accountHolder": "Account Holder Name",
+      "bankName": "Bank Institution",
+      "firstName": "First Name",
+      "lastName": "Last Name",
+      "contactEmail": "Corporate Email",
+      "contactPhone": "Direct Phone",
+      "jobTitle": "Job Title"
+    },
+    "saveDraft": "Save Draft",
+    "draftSaved": "Draft saved successfully.",
+    "documentsTitle": "Supporting Documents Deposit",
+    "documentsDesc": "Accepted formats: PDF, PNG, JPG (up to 5 MB). Every document is strictly checked by binary magic bytes.",
+    "dropzonePrompt": "Drag and drop your file here, or click to browse",
+    "replacePrompt": "Replace this document",
+    "download": "Download",
+    "remove": "Remove",
+    "docTypes": {
+      "RIB": "Bank Account Identification (RIB / IBAN)",
+      "SWIFT": "SWIFT / BIC Bank Certificate",
+      "TAX_CERTIFICATE": "Tax Compliance Certificate",
+      "VAT_CERTIFICATE": "VAT Status Certificate",
+      "COMPANY_REGISTRATION": "Certificate of Incorporation",
+      "OTHER": "Other Attachment"
+    },
+    "summaryTitle": "Dossier Overview Before Submission",
+    "confirmCheckbox": "I solemnly declare that all banking and tax coordinates provided are accurate.",
+    "submitButton": "Submit Dossier for Review",
+    "submitDisabledMissing": "Please complete the following required items before submitting:",
+    "lockedSubmitted": "Your dossier has been submitted. It is currently locked during instruction.",
+    "timelineTitle": "Step Progress & Audit History"
+  },
+  "requester": {
+    "title": "Requester Workspace",
+    "subtitle": "Manage and monitor vendor onboarding requests across project scopes",
+    "tabs": {
+      "dossiers": "My Dossiers",
+      "invite": "Invite Vendor",
+      "invitations": "My Invitations"
+    },
+    "kpi": {
+      "pending": "Pending",
+      "underReview": "Under Review",
+      "missingInfo": "Missing Info",
+      "approved": "Approved",
+      "total": "Total Dossiers"
+    },
+    "invite": {
+      "title": "Launch a New Vendor Onboarding",
+      "email": "Vendor Email Address",
+      "project": "Assigned Project",
+      "companyHint": "Indicative Company Name",
+      "button": "Send Invitation",
+      "previewTitle": "Unique Invitation Link",
+      "copyLink": "Copy Link",
+      "copied": "Link copied to clipboard!"
+    },
+    "table": {
+      "dossierId": "Dossier Ref.",
+      "vendor": "Vendor",
+      "project": "Project",
+      "status": "Status",
+      "step": "Current Step",
+      "lastUpdate": "Last Updated",
+      "actions": "Actions",
+      "view": "View"
+    },
+    "filters": {
+      "allProjects": "All My Projects",
+      "allStatuses": "All Statuses",
+      "search": "Search (vendor, email, company)..."
+    },
+    "invitationsTable": {
+      "email": "Invited Vendor",
+      "project": "Project",
+      "status": "Status",
+      "expiresAt": "Expires At",
+      "resend": "Resend",
+      "revoke": "Revoke"
+    }
+  },
+  "admin": {
+    "title": "Administration — Pending Requester Accounts",
+    "subtitle": "Validate internal requester registrations to grant them platform access",
+    "empty": "No requester accounts are currently awaiting approval.",
+    "name": "Requester Name",
+    "email": "Email",
+    "projects": "Requested Projects",
+    "date": "Requested At",
+    "approve": "Activate Account",
+    "reject": "Reject",
+    "approvedSuccess": "Account activated. An email has been sent to the user.",
+    "rejectedSuccess": "Account rejected."
+  },
+  "common": {
+    "loading": "Loading...",
+    "retry": "Retry",
+    "errorOccurred": "An error occurred",
+    "backToHome": "Back to Home",
+    "close": "Close",
+    "save": "Save",
+    "confirm": "Confirm",
+    "cancel": "Cancel"
+  }
+}

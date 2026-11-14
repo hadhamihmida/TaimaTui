@@ -34,11 +34,12 @@ describe('Requester Space, Dashboard, Filtering & Isolation (Phase 7 - M3-03)', 
 
     // 2. Créer un dossier dans WESTERN
     const v1Id = `usr_v1_${Date.now()}`;
+    const v1Email = `v1_${Date.now()}@test.com`;
     westernRequestId = `vreq_w_${Date.now()}`;
     await pool.query(
       `INSERT INTO users (id, email, password_hash, role, full_name, status, locale)
-       VALUES (?, 'v1@test.com', ?, 'vendor', 'Fournisseur Western', 'ACTIVE', 'fr')`,
-      [v1Id, hash]
+       VALUES (?, ?, ?, 'vendor', 'Fournisseur Western', 'ACTIVE', 'fr')`,
+      [v1Id, v1Email, hash]
     );
     await pool.query(
       `INSERT INTO vendorrequest (id, project_id, vendor_user_id, status, current_step, created_at)
@@ -53,11 +54,12 @@ describe('Requester Space, Dashboard, Filtering & Isolation (Phase 7 - M3-03)', 
 
     // 3. Créer un dossier dans TGBST (hors périmètre de ce Requester)
     const v2Id = `usr_v2_${Date.now()}`;
+    const v2Email = `v2_${Date.now()}@test.com`;
     tgbstRequestId = `vreq_t_${Date.now()}`;
     await pool.query(
       `INSERT INTO users (id, email, password_hash, role, full_name, status, locale)
-       VALUES (?, 'v2@test.com', ?, 'vendor', 'Fournisseur Tunisie', 'ACTIVE', 'fr')`,
-      [v2Id, hash]
+       VALUES (?, ?, ?, 'vendor', 'Fournisseur Tunisie', 'ACTIVE', 'fr')`,
+      [v2Id, v2Email, hash]
     );
     await pool.query(
       `INSERT INTO vendorrequest (id, project_id, vendor_user_id, status, current_step, created_at)

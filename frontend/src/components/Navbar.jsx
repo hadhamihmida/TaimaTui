@@ -1,0 +1,64 @@
+import React from 'react';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useTranslation } from '../i18n/LanguageContext.jsx';
+import { Button } from './Button.jsx';
+
+export function Navbar() {
+  const { user, logout } = useAuth();
+  const { lang, setLang, t } = useTranslation();
+
+  return (
+    <header className="app-header">
+      <div className="header-left">
+        <span className="brand-logo">Taima</span>
+        <span className="brand-tagline">TUI Group</span>
+      </div>
+
+      <div className="header-right">
+        {/* Sélecteur de langue */}
+        <div className="language-selector" role="group" aria-label="Langues disponibles">
+          <span className="lang-icon" aria-hidden="true">🌐</span>
+          <button
+            type="button"
+            className={`lang-btn ${lang === 'fr' ? 'active' : ''}`}
+            onClick={() => setLang('fr')}
+            title="Français"
+          >
+            FR
+          </button>
+          <span className="lang-divider">|</span>
+          <button
+            type="button"
+            className={`lang-btn ${lang === 'en' ? 'active' : ''}`}
+            onClick={() => setLang('en')}
+            title="English"
+          >
+            EN
+          </button>
+          <span className="lang-divider">|</span>
+          <button
+            type="button"
+            className={`lang-btn ${lang === 'ar' ? 'active' : ''}`}
+            onClick={() => setLang('ar')}
+            title="العربية"
+          >
+            AR
+          </button>
+        </div>
+
+        {/* Profil utilisateur connecté */}
+        {user && (
+          <div className="user-profile-widget">
+            <div className="user-details-summary">
+              <span className="user-name">{user.fullName || user.email}</span>
+              <span className="user-role-badge">{t(`roles.${user.role}`, user.role)}</span>
+            </div>
+            <Button variant="outline" size="sm" onClick={logout} className="logout-btn">
+              {t('nav.logout')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

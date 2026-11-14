@@ -1,0 +1,195 @@
+{
+  "brand": "Taima",
+  "tagline": "Plateforme Master Data Finance — TUI Group",
+  "nav": {
+    "login": "Connexion",
+    "register": "Inscription Demandeur",
+    "logout": "Déconnexion",
+    "vendor": "Portail Fournisseur",
+    "requester": "Espace Demandeur",
+    "admin": "Administration"
+  },
+  "roles": {
+    "admin": "Administrateur",
+    "requester": "Demandeur",
+    "vendor": "Fournisseur",
+    "agent": "Agent Master Data",
+    "manager": "Responsable Validation"
+  },
+  "status": {
+    "DRAFT": "Brouillon",
+    "PENDING": "En attente",
+    "UNDER_REVIEW": "En cours d'examen",
+    "MISSING_INFORMATION": "Informations manquantes",
+    "APPROVED": "Validé",
+    "REJECTED": "Refusé",
+    "SENT": "Envoyée",
+    "USED": "Utilisée",
+    "EXPIRED": "Expirée",
+    "REVOKED": "Révoquée",
+    "ACTIVE": "Actif",
+    "PENDING_APPROVAL": "En attente d'activation",
+    "DISABLED": "Désactivé",
+    "LOCKED": "Verrouillé"
+  },
+  "steps": {
+    "1": "Invitation envoyée",
+    "2": "Profil en cours",
+    "3": "Documents déposés",
+    "4": "Soumis",
+    "5": "En revue Agent",
+    "6": "Approbation Manager",
+    "7": "Clôturé"
+  },
+  "auth": {
+    "loginTitle": "Accéder à la plateforme",
+    "loginSubtitle": "Veuillez renseigner vos identifiants professionnels",
+    "emailLabel": "Adresse e-mail",
+    "passwordLabel": "Mot de passe",
+    "signInButton": "Se connecter",
+    "forgotPassword": "Mot de passe oublié ?",
+    "noAccount": "Vous êtes demandeur interne ?",
+    "registerLink": "Créer un compte demandeur",
+    "registerTitle": "Inscription Demandeur Interne",
+    "registerSubtitle": "Votre compte sera soumis à validation par un administrateur",
+    "fullNameLabel": "Nom et prénom",
+    "phoneLabel": "Téléphone professionnel (ex: +33612345678)",
+    "projectsLabel": "Périmètres / Projets demandés",
+    "submitRegister": "Créer mon compte demandeur",
+    "alreadyAccount": "Vous avez déjà un compte ?",
+    "passwordStrength": "Robustesse du mot de passe",
+    "passwordHint": "Au moins 12 caractères avec majuscule, minuscule, chiffre et caractère spécial.",
+    "approvalPendingMsg": "Votre compte a été créé avec succès. Il doit être validé par un administrateur avant votre première connexion."
+  },
+  "vendor": {
+    "title": "Onboarding Fournisseur",
+    "subtitle": "Renseignez vos coordonnées, déposez vos justificatifs et suivez le traitement de votre dossier.",
+    "completion": "Complétude du dossier",
+    "actionRequiredTitle": "Action requise : Complément d'informations demandé",
+    "actionRequiredDesc": "L'agent en charge de votre dossier a émis la remarque suivante :",
+    "tabs": {
+      "profile": "Mon Profil",
+      "documents": "Mes Justificatifs",
+      "submit": "Vérification & Soumission",
+      "timeline": "Historique & Suivi"
+    },
+    "sections": {
+      "company": "Informations de l'entreprise",
+      "bank": "Coordonnées bancaires",
+      "contact": "Contact référent"
+    },
+    "fields": {
+      "companyName": "Raison sociale",
+      "legalForm": "Forme juridique (ex: SAS, SARL)",
+      "vatNumber": "Numéro de TVA intracommunautaire",
+      "registrationNumber": "Numéro d'immatriculation (SIRET / RNE)",
+      "addressLine": "Adresse du siège",
+      "postalCode": "Code postal",
+      "city": "Ville",
+      "country": "Pays",
+      "iban": "IBAN",
+      "swiftBic": "Code SWIFT / BIC",
+      "accountHolder": "Titulaire du compte",
+      "bankName": "Établissement bancaire",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "contactEmail": "E-mail professionnel",
+      "contactPhone": "Téléphone direct",
+      "jobTitle": "Fonction"
+    },
+    "saveDraft": "Enregistrer le brouillon",
+    "draftSaved": "Brouillon sauvegardé.",
+    "documentsTitle": "Dépôt des pièces justificatives",
+    "documentsDesc": "Formats acceptés : PDF, PNG, JPG (5 Mo max). Chaque pièce est vérifiée par signature binaire.",
+    "dropzonePrompt": "Glissez-déposez votre fichier ici, ou cliquez pour parcourir",
+    "replacePrompt": "Remplacer cette pièce",
+    "download": "Télécharger",
+    "remove": "Retirer",
+    "docTypes": {
+      "RIB": "Relevé d'Identité Bancaire (RIB / IBAN)",
+      "SWIFT": "Attestation bancaire SWIFT / BIC",
+      "TAX_CERTIFICATE": "Attestation de régularité fiscale",
+      "VAT_CERTIFICATE": "Certificat d'assujettissement TVA",
+      "COMPANY_REGISTRATION": "Extrait Kbis ou immatriculation",
+      "OTHER": "Autre document"
+    },
+    "summaryTitle": "Récapitulatif de votre dossier avant soumission",
+    "confirmCheckbox": "Je certifie sur l'honneur l'exactitude des informations bancaires et fiscales fournies.",
+    "submitButton": "Soumettre mon dossier à validation",
+    "submitDisabledMissing": "Veuillez compléter les éléments obligatoires suivants avant de soumettre :",
+    "lockedSubmitted": "Votre dossier a été soumis. Il est actuellement verrouillé pendant la phase d'instruction.",
+    "timelineTitle": "Suivi des étapes et historique du dossier"
+  },
+  "requester": {
+    "title": "Espace Demandeur",
+    "subtitle": "Gestion et suivi des dossiers fournisseurs par projet",
+    "tabs": {
+      "dossiers": "Mes Dossiers",
+      "invite": "Inviter un Fournisseur",
+      "invitations": "Mes Invitations"
+    },
+    "kpi": {
+      "pending": "En attente",
+      "underReview": "En examen",
+      "missingInfo": "Compléments demandés",
+      "approved": "Validés",
+      "total": "Total dossiers"
+    },
+    "invite": {
+      "title": "Lancer l'onboarding d'un nouveau fournisseur",
+      "email": "Adresse email du fournisseur",
+      "project": "Projet de rattachement",
+      "companyHint": "Raison sociale indicative",
+      "button": "Envoyer l'invitation",
+      "previewTitle": "Lien unique généré",
+      "copyLink": "Copier le lien",
+      "copied": "Lien copié dans le presse-papiers !"
+    },
+    "table": {
+      "dossierId": "Réf. Dossier",
+      "vendor": "Fournisseur",
+      "project": "Projet",
+      "status": "Statut",
+      "step": "Étape courante",
+      "lastUpdate": "Dernière mise à jour",
+      "actions": "Actions",
+      "view": "Consulter"
+    },
+    "filters": {
+      "allProjects": "Tous mes projets",
+      "allStatuses": "Tous les statuts",
+      "search": "Rechercher (fournisseur, email, société)..."
+    },
+    "invitationsTable": {
+      "email": "Fournisseur invité",
+      "project": "Projet",
+      "status": "Statut",
+      "expiresAt": "Expiration",
+      "resend": "Renvoyer",
+      "revoke": "Révoquer"
+    }
+  },
+  "admin": {
+    "title": "Administration — Comptes Demandeurs en attente",
+    "subtitle": "Validez les inscriptions des demandeurs internes pour leur donner accès à la plateforme",
+    "empty": "Aucun compte demandeur en attente d'approbation.",
+    "name": "Nom du demandeur",
+    "email": "E-mail",
+    "projects": "Projets demandés",
+    "date": "Date de demande",
+    "approve": "Activer le compte",
+    "reject": "Refuser",
+    "approvedSuccess": "Compte activé. Un e-mail a été envoyé à l'utilisateur.",
+    "rejectedSuccess": "Compte refusé."
+  },
+  "common": {
+    "loading": "Chargement en cours...",
+    "retry": "Réessayer",
+    "errorOccurred": "Une erreur est survenue",
+    "backToHome": "Retour à l'accueil",
+    "close": "Fermer",
+    "save": "Enregistrer",
+    "confirm": "Confirmer",
+    "cancel": "Annuler"
+  }
+}
