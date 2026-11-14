@@ -1,0 +1,132 @@
+:root {
+  --color-primary-700: #0B3D91;
+  --color-primary-600: #1558C0;
+  --color-primary-100: #E6EEFB;
+  --color-bg: #F6F8FC;
+  --color-surface: #FFFFFF;
+  --color-border: #D9E1EF;
+  --color-text: #14213D;
+  --color-muted: #5B6B88;
+  --color-success: #1E8E5A;
+  --color-warning: #C77700;
+  --color-danger: #C0392B;
+  --color-info: #1558C0;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.page-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 260px;
+  background: var(--color-primary-700);
+  color: white;
+  padding: 24px;
+}
+
+.brand {
+  font-size: 32px;
+  font-weight: 700;
+  margin-bottom: 32px;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sidebar a {
+  color: white;
+  text-decoration: none;
+  opacity: 0.9;
+}
+
+.content {
+  flex: 1;
+  padding: 48px;
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(20, 33, 61, 0.04);
+}
+
+.form-card {
+  max-width: 520px;
+  margin: 60px auto;
+  padding: 32px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+input {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 16px;
+}
+
+button {
+  border: none;
+  border-radius: 8px;
+  background: var(--color-primary-600);
+  color: white;
+  padding: 12px 16px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.status-row {
+  display: flex;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.badge-info { background: var(--color-primary-100); color: var(--color-info); }
+.badge-warning { background: #fff3d9; color: var(--color-warning); }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.stat-box {
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: white;
+}
+
+.stat-box strong {
+  display: block;
+  font-size: 32px;
+}
