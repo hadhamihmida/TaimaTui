@@ -46,6 +46,8 @@ const ALLOWED_DOC_TYPES = [
   'OTHER',
 ];
 
+const MANDATORY_DOC_TYPES = ['RIB', 'SWIFT', 'TAX_CERTIFICATE', 'VAT_CERTIFICATE'];
+
 const profileUpdateSchema = z.object({
   companyName: z.string().min(2, 'La raison sociale doit comporter au moins 2 caractères.').optional(),
   legalForm: z.string().optional(),
@@ -276,7 +278,6 @@ router.post('/request/documents', (req, res, next) => {
     });
   }
 
-  // Vérification de la signature binaire réelle (magic bytes)
   const detected = detectFileTypeFromBuffer(file.buffer);
   if (!detected) {
     return res.status(415).json({
@@ -287,10 +288,8 @@ router.post('/request/documents', (req, res, next) => {
     });
   }
 
-  // Calcul du SHA-256
   const sha256 = calculateSha256(file.buffer);
 
-  // Vérifier qu'un document identique n'a pas déjà été téléversé pour ce dossier
   const [existingDup] = await pool.query(
     'SELECT id, type, file_name FROM documents WHERE vendor_request_id = ? AND sha256 = ? AND is_current = TRUE',
     [request.id, sha256]
@@ -305,10 +304,8 @@ router.post('/request/documents', (req, res, next) => {
     });
   }
 
-  // Hook antivirus no-op
   await scanFile(file.buffer, file.originalname);
 
-  // Gestion du versioning : s'il existe déjà un document pour ce type, désactiver l'actuel
   const [existingVersion] = await pool.query(
     'SELECT MAX(version) as max_version FROM documents WHERE vendor_request_id = ? AND type = ?',
     [request.id, docType]
@@ -323,7 +320,6 @@ router.post('/request/documents', (req, res, next) => {
     );
   }
 
-  // Sauvegarde physique sécurisée hors racine web
   if (!fs.existsSync(config.upload.dir)) {
     fs.mkdirSync(config.upload.dir, { recursive: true });
   }
@@ -352,7 +348,6 @@ router.post('/request/documents', (req, res, next) => {
     ]
   );
 
-  // Mettre à jour l'étape courante vers 3 (Documents déposés) si <= 2
   if (request.current_step < 3) {
     await pool.query('UPDATE vendorrequest SET current_step = 3 WHERE id = ?', [request.id]);
   }
@@ -382,7 +377,7 @@ router.post('/request/documents', (req, res, next) => {
 });
 
 // -----------------------------------------------------------
-// GET /api/v1/vendor/request/documents/:id/download (Téléchargement sécurisé)
+// GET /api/v1/vendor/request/documents/:id/download
 // -----------------------------------------------------------
 router.get('/request/documents/:id/download', async (req, res) => {
   const { id } = req.params;
@@ -395,7 +390,6 @@ router.get('/request/documents/:id/download', async (req, res) => {
   }
 
   const request = await getVendorRequestByVendorUserId(req.user.id);
-  // Contrôle de propriété strict : le document doit appartenir au dossier du vendor
   if (!request || doc.vendor_request_id !== request.id) {
     return res.status(404).json({
       error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document introuvable.' },
@@ -446,7 +440,6 @@ router.delete('/request/documents/:id', async (req, res) => {
     });
   }
 
-  // Désactiver le document (ne pas supprimer le fichier pour traçabilité)
   await pool.query('UPDATE documents SET is_current = FALSE WHERE id = ?', [id]);
 
   await createAuditLog({
@@ -459,6 +452,144 @@ router.delete('/request/documents/:id', async (req, res) => {
   });
 
   return res.json({ success: true, message: 'Document retiré avec succès.' });
+});
+
+// -----------------------------------------------------------
+// POST /api/v1/vendor/request/submit (Soumission & Passage à PENDING)
+// -----------------------------------------------------------
+router.post('/request/submit', async (req, res) => {
+  const request = await getVendorRequestByVendorUserId(req.user.id);
+  if (!request) {
+    return res.status(404).json({
+      error: { code: 'REQUEST_NOT_FOUND', message: 'Dossier introuvable.' },
+    });
+  }
+
+  if (['PENDING', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'].includes(request.status)) {
+    return res.status(400).json({
+      error: {
+        code: 'ALREADY_SUBMITTED',
+        message: 'Ce dossier a déjà été soumis.',
+      },
+    });
+  }
+
+  const profile = request.profile;
+  const documents = request.documents || [];
+  const missing = [];
+
+  // Contrôles d'exhaustivité du profil
+  if (!profile?.company_name) missing.push('Raison sociale de l\'entreprise');
+  if (!profile?.vat_number && !profile?.registration_number) missing.push('Numéro de TVA ou d\'immatriculation');
+  if (!profile?.iban) missing.push('IBAN bancaire');
+  if (!profile?.swift_bic) missing.push('Code SWIFT / BIC');
+  if (!profile?.account_holder) missing.push('Nom du titulaire du compte');
+  if (!profile?.contact_first_name || !profile?.contact_last_name) missing.push('Nom et prénom du contact');
+  if (!profile?.contact_email) missing.push('Adresse email du contact');
+  if (!profile?.country) missing.push('Pays de domiciliation');
+
+  // Contrôles des pièces justificatives obligatoires
+  const uploadedTypes = documents.filter((d) => d.is_current).map((d) => d.type);
+  for (const docType of MANDATORY_DOC_TYPES) {
+    if (!uploadedTypes.includes(docType)) {
+      missing.push(`Document obligatoire manquant : ${docType}`);
+    }
+  }
+
+  if (missing.length > 0) {
+    return res.status(400).json({
+      error: {
+        code: 'INCOMPLETE_DOSSIER',
+        message: 'Votre dossier ne peut pas être soumis car certaines pièces ou informations obligatoires manquent.',
+        missing,
+      },
+    });
+  }
+
+  // Validation formelle finale de l'IBAN et SWIFT
+  const ibanValidation = validateIban(profile.iban);
+  if (!ibanValidation.valid) {
+    return res.status(400).json({
+      error: { code: 'INVALID_IBAN', message: ibanValidation.message },
+    });
+  }
+
+  const bicValidation = validateSwiftBic(profile.swift_bic || profile.swiftBic, profile.iban);
+  if (!bicValidation.valid) {
+    return res.status(400).json({
+      error: { code: 'INVALID_BIC', message: bicValidation.message },
+    });
+  }
+
+  // Validation et transition d'état
+  await pool.query(
+    `UPDATE vendorrequest SET
+      status = 'PENDING',
+      current_step = 4,
+      submitted_at = NOW(),
+      last_status_change_at = NOW(),
+      updated_at = NOW()
+     WHERE id = ?`,
+    [request.id]
+  );
+
+  await createAuditLog({
+    action: 'VENDOR_REQUEST_SUBMITTED',
+    performedBy: req.user.id,
+    vendorRequestId: request.id,
+    oldData: { status: request.status, currentStep: request.current_step },
+    newData: { status: 'PENDING', currentStep: 4 },
+    ip: req.ip,
+    userAgent: req.get('user-agent'),
+  });
+
+  return res.json({
+    message: 'Votre dossier a été soumis avec succès pour revue par un agent.',
+    request: {
+      id: request.id,
+      status: 'PENDING',
+      currentStep: 4,
+      submittedAt: new Date().toISOString(),
+    },
+  });
+});
+
+// -----------------------------------------------------------
+// GET /api/v1/vendor/request/timeline (Suivi historique & Audit)
+// -----------------------------------------------------------
+router.get('/request/timeline', async (req, res) => {
+  const request = await getVendorRequestByVendorUserId(req.user.id);
+  if (!request) {
+    return res.status(404).json({
+      error: { code: 'REQUEST_NOT_FOUND', message: 'Dossier introuvable.' },
+    });
+  }
+
+  const [logs] = await pool.query(
+    `SELECT al.id, al.action, al.old_data, al.new_data, al.timestamp, u.full_name as actor_name, u.role as actor_role
+     FROM audit_logs al
+     LEFT JOIN users u ON al.performed_by = u.id
+     WHERE al.vendor_request_id = ?
+     ORDER BY al.timestamp ASC`,
+    [request.id]
+  );
+
+  const events = logs.map((log) => ({
+    id: log.id,
+    action: log.action,
+    oldData: log.old_data,
+    newData: log.new_data,
+    actorName: log.actor_name || 'Système',
+    actorRole: log.actor_role || 'system',
+    timestamp: log.timestamp,
+  }));
+
+  return res.json({
+    requestId: request.id,
+    currentStatus: request.status,
+    currentStep: request.current_step,
+    timeline: events,
+  });
 });
 
 export default router;
