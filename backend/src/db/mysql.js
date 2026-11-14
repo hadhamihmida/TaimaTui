@@ -424,25 +424,25 @@ export async function upsertVendorProfile(requestId, data, runner = pool) {
   const existing = await getVendorProfile(requestId, runner);
   const profileId = existing ? existing.id : `prof_${crypto.randomUUID()}`;
 
-  const fields = [
-    'company_name',
-    'legal_form',
-    'vat_number',
-    'registration_number',
-    'address_line',
-    'postal_code',
-    'city',
-    'country',
-    'iban',
-    'swift_bic',
-    'account_holder',
-    'bank_name',
-    'contact_first_name',
-    'contact_last_name',
-    'contact_email',
-    'contact_phone',
-    'contact_job_title',
-  ];
+  const resolved = {
+    company_name: data.companyName !== undefined ? data.companyName : (existing?.company_name || null),
+    legal_form: data.legalForm !== undefined ? data.legalForm : (existing?.legal_form || null),
+    vat_number: data.vatNumber !== undefined ? data.vatNumber : (existing?.vat_number || null),
+    registration_number: data.registrationNumber !== undefined ? data.registrationNumber : (existing?.registration_number || null),
+    address_line: data.addressLine !== undefined ? data.addressLine : (existing?.address_line || null),
+    postal_code: data.postalCode !== undefined ? data.postalCode : (existing?.postal_code || null),
+    city: data.city !== undefined ? data.city : (existing?.city || null),
+    country: data.country !== undefined ? data.country : (existing?.country || null),
+    iban: data.iban !== undefined ? data.iban : (existing?.iban || null),
+    swift_bic: data.swiftBic !== undefined ? data.swiftBic : (existing?.swift_bic || null),
+    account_holder: data.accountHolder !== undefined ? data.accountHolder : (existing?.account_holder || null),
+    bank_name: data.bankName !== undefined ? data.bankName : (existing?.bank_name || null),
+    contact_first_name: data.contactFirstName !== undefined ? data.contactFirstName : (existing?.contact_first_name || null),
+    contact_last_name: data.contactLastName !== undefined ? data.contactLastName : (existing?.contact_last_name || null),
+    contact_email: data.contactEmail !== undefined ? data.contactEmail : (existing?.contact_email || null),
+    contact_phone: data.contactPhone !== undefined ? data.contactPhone : (existing?.contact_phone || null),
+    contact_job_title: data.contactJobTitle !== undefined ? data.contactJobTitle : (existing?.contact_job_title || null),
+  };
 
   if (!existing) {
     await runner.query(
@@ -455,65 +455,65 @@ export async function upsertVendorProfile(requestId, data, runner = pool) {
       [
         profileId,
         requestId,
-        data.companyName || null,
-        data.legalForm || null,
-        data.vatNumber || null,
-        data.registrationNumber || null,
-        data.addressLine || null,
-        data.postalCode || null,
-        data.city || null,
-        data.country || null,
-        data.iban || null,
-        data.swiftBic || null,
-        data.accountHolder || null,
-        data.bankName || null,
-        data.contactFirstName || null,
-        data.contactLastName || null,
-        data.contactEmail || null,
-        data.contactPhone || null,
-        data.contactJobTitle || null,
+        resolved.company_name,
+        resolved.legal_form,
+        resolved.vat_number,
+        resolved.registration_number,
+        resolved.address_line,
+        resolved.postal_code,
+        resolved.city,
+        resolved.country,
+        resolved.iban,
+        resolved.swift_bic,
+        resolved.account_holder,
+        resolved.bank_name,
+        resolved.contact_first_name,
+        resolved.contact_last_name,
+        resolved.contact_email,
+        resolved.contact_phone,
+        resolved.contact_job_title,
       ]
     );
   } else {
     await runner.query(
       `UPDATE vendor_profiles SET
-        company_name = COALESCE(?, company_name),
-        legal_form = COALESCE(?, legal_form),
-        vat_number = COALESCE(?, vat_number),
-        registration_number = COALESCE(?, registration_number),
-        address_line = COALESCE(?, address_line),
-        postal_code = COALESCE(?, postal_code),
-        city = COALESCE(?, city),
-        country = COALESCE(?, country),
-        iban = COALESCE(?, iban),
-        swift_bic = COALESCE(?, swift_bic),
-        account_holder = COALESCE(?, account_holder),
-        bank_name = COALESCE(?, bank_name),
-        contact_first_name = COALESCE(?, contact_first_name),
-        contact_last_name = COALESCE(?, contact_last_name),
-        contact_email = COALESCE(?, contact_email),
-        contact_phone = COALESCE(?, contact_phone),
-        contact_job_title = COALESCE(?, contact_job_title),
+        company_name = ?,
+        legal_form = ?,
+        vat_number = ?,
+        registration_number = ?,
+        address_line = ?,
+        postal_code = ?,
+        city = ?,
+        country = ?,
+        iban = ?,
+        swift_bic = ?,
+        account_holder = ?,
+        bank_name = ?,
+        contact_first_name = ?,
+        contact_last_name = ?,
+        contact_email = ?,
+        contact_phone = ?,
+        contact_job_title = ?,
         updated_at = NOW()
        WHERE id = ?`,
       [
-        data.companyName ?? null,
-        data.legalForm ?? null,
-        data.vatNumber ?? null,
-        data.registrationNumber ?? null,
-        data.addressLine ?? null,
-        data.postalCode ?? null,
-        data.city ?? null,
-        data.country ?? null,
-        data.iban ?? null,
-        data.swiftBic ?? null,
-        data.accountHolder ?? null,
-        data.bankName ?? null,
-        data.contactFirstName ?? null,
-        data.contactLastName ?? null,
-        data.contactEmail ?? null,
-        data.contactPhone ?? null,
-        data.contactJobTitle ?? null,
+        resolved.company_name,
+        resolved.legal_form,
+        resolved.vat_number,
+        resolved.registration_number,
+        resolved.address_line,
+        resolved.postal_code,
+        resolved.city,
+        resolved.country,
+        resolved.iban,
+        resolved.swift_bic,
+        resolved.account_holder,
+        resolved.bank_name,
+        resolved.contact_first_name,
+        resolved.contact_last_name,
+        resolved.contact_email,
+        resolved.contact_phone,
+        resolved.contact_job_title,
         profileId,
       ]
     );
@@ -522,7 +522,7 @@ export async function upsertVendorProfile(requestId, data, runner = pool) {
   // Synchronisation avec draft_data sur vendorrequest
   await runner.query(
     'UPDATE vendorrequest SET draft_data = ?, updated_at = NOW() WHERE id = ?',
-    [JSON.stringify(data), requestId]
+    [JSON.stringify(resolved), requestId]
   );
 
   return getVendorProfile(requestId, runner);
@@ -546,3 +546,4 @@ export async function getDocumentById(docId, runner = pool) {
   );
   return rows[0] || null;
 }
+

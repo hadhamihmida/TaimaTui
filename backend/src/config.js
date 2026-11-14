@@ -11,9 +11,14 @@ const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 5000),
   appUrl: process.env.APP_URL || 'http://localhost:3000',
+  jwtSecret: process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET || 'taima-jwt-access-secret-default-change-me',
+  refreshSecret: process.env.REFRESH_SECRET || process.env.JWT_REFRESH_SECRET || 'taima-jwt-refresh-secret-default-change-me',
+  invitationExpiryDays: Number(process.env.INVITATION_EXPIRY_DAYS || process.env.INVITATION_TTL_DAYS || 7),
+  sessionTimeoutMinutes: Number(process.env.SESSION_TIMEOUT_MINUTES || 15),
+  fileSizeLimit: Number(process.env.FILE_SIZE_LIMIT || 5 * 1024 * 1024),
   corsOrigins: process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim())
-    : ['http://localhost:3000'],
+    : ['http://localhost:3000', 'http://127.0.0.1:3000'],
 
   db: {
     host: process.env.DB_HOST || 'localhost',
@@ -24,8 +29,8 @@ const config = {
   },
 
   jwt: {
-    accessSecret: process.env.JWT_ACCESS_SECRET || 'taima-jwt-access-secret-default-change-me',
-    refreshSecret: process.env.JWT_REFRESH_SECRET || 'taima-jwt-refresh-secret-default-change-me',
+    accessSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'taima-jwt-access-secret-default-change-me',
+    refreshSecret: process.env.JWT_REFRESH_SECRET || process.env.REFRESH_SECRET || 'taima-jwt-refresh-secret-default-change-me',
     accessTtl: process.env.JWT_ACCESS_TTL || '15m',
     refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS || 7),
   },

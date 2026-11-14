@@ -125,3 +125,4 @@ export async function sendPasswordResetEmail({ to, resetUrl, locale = 'fr' }) {
   const t = templates[locale] || templates.fr;
   return sendEmail({ to, subject: t.subject, text: t.text });
 }
+

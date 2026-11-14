@@ -45,26 +45,27 @@ async function seed() {
       console.warn('[ATTENTION] ADMIN_EMAIL ou ADMIN_PASSWORD non défini dans .env, création de l\'admin ignorée.');
     } else {
       const [existingUsers] = await conn.query('SELECT id, email FROM users WHERE LOWER(email) = ?', [adminEmail]);
+      let adminId;
       if (existingUsers.length > 0) {
-        console.log(`[Info] L'administrateur ${adminEmail} existe déjà (id: ${existingUsers[0].id}).`);
+        adminId = existingUsers[0].id;
+        console.log(`[Info] L'administrateur ${adminEmail} existe déjà (id: ${adminId}).`);
       } else {
         const passwordHash = await bcrypt.hash(adminPassword, 12);
-        const adminId = `usr_${crypto.randomUUID()}`;
+        adminId = `usr_${crypto.randomUUID()}`;
         await conn.query(
           `INSERT INTO users (id, email, password_hash, role, full_name, status, locale)
            VALUES (?, ?, ?, 'admin', 'Administrateur Principal', 'ACTIVE', 'fr')`,
           [adminId, adminEmail, passwordHash]
         );
-
-        // Rattachement aux 3 projets
-        for (const proj of projects) {
-          await conn.query(
-            `INSERT INTO user_projects (user_id, project_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE user_id=user_id`,
-            [adminId, proj.id]
-          );
-        }
-
         console.log(`\x1b[32m[Succès]\x1b[0m Compte Administrateur créé : ${adminEmail}`);
+      }
+
+      // Rattachement garanti aux 3 projets
+      for (const proj of projects) {
+        await conn.query(
+          `INSERT INTO user_projects (user_id, project_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE user_id=user_id`,
+          [adminId, proj.id]
+        );
       }
     }
 

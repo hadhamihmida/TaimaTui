@@ -7,6 +7,7 @@ export function getAuthToken(req) {
   if (bearer.startsWith('Bearer ')) {
     return bearer.replace('Bearer ', '').trim();
   }
+
   return req.cookies?.access_token || null;
 }
 
@@ -56,11 +57,10 @@ export function requireRole(...roles) {
 
     const userRole = (req.user.role || '').toLowerCase();
     if (!normalizedRoles.includes(userRole)) {
-      // Sécurité : non-divulgation (404 au lieu de 403) et écriture dans l'audit
       await createAuditLog({
         action: 'UNAUTHORIZED_ROLE_ACCESS_ATTEMPT',
         performedBy: req.user.id,
-        newData: { attemptedRole: roles, userRole, path: req.originalUrl },
+        newData: { attemptedRoles: roles, userRole, path: req.originalUrl },
         ip: req.ip,
         userAgent: req.get('user-agent'),
       });

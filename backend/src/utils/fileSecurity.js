@@ -76,3 +76,4 @@ export async function scanFile(buffer, filename) {
     filename,
   };
 }
+

@@ -8,8 +8,6 @@ import {
   pool,
   withTransaction,
   findUserByEmail,
-  findUserById,
-  getUserPublicProfile,
   createAuditLog,
   getProjectByIdOrCode,
   saveRefreshToken,
@@ -21,7 +19,7 @@ import {
   generateInvitationToken,
   hashToken,
 } from '../utils/tokens.js';
-import { isStrongPassword, validateEmail } from '../utils/validators.js';
+import { isStrongPassword } from '../utils/validators.js';
 import { sendVendorInvitationEmail } from '../services/mailer.js';
 
 const router = express.Router();
@@ -169,7 +167,7 @@ router.post('/accept', async (req, res) => {
         [inv.id]
       );
 
-      // 5. Créer la demande VendorRequest en DRAFT (étape 1 / 2)
+      // 5. Créer la demande VendorRequest en DRAFT
       const requestId = `vreq_${crypto.randomUUID()}`;
       await conn.query(
         `INSERT INTO vendorrequest (
@@ -340,10 +338,10 @@ router.post('/', async (req, res) => {
   }
 
   const userCanAccessProject =
-    req.user.projectScope.includes(project.id) || req.user.projectScope.includes(project.code);
+    (req.user.projectScope || []).includes(project.id) ||
+    (req.user.projectScope || []).includes(project.code);
 
   if (!userCanAccessProject) {
-    // 404 (non-divulgation hors périmètre) + audit
     await createAuditLog({
       action: 'OUT_OF_SCOPE_INVITATION_ATTEMPT',
       performedBy: req.user.id,

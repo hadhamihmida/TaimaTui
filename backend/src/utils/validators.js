@@ -28,11 +28,14 @@ export function validateIban(value) {
   const iban = normalizeIban(value);
 
   if (!iban) {
-    return { valid: false, message: 'L\'IBAN est obligatoire.' };
+    return { valid: false, message: "L'IBAN est obligatoire." };
   }
 
   if (!/^[A-Z]{2}[0-9A-Z]+$/.test(iban)) {
-    return { valid: false, message: 'L\'IBAN doit commencer par le code pays à 2 lettres et ne contenir que des caractères alphanumériques.' };
+    return {
+      valid: false,
+      message: "L'IBAN doit commencer par le code pays à 2 lettres et ne contenir que des caractères alphanumériques.",
+    };
   }
 
   const countryCode = iban.slice(0, 2);
@@ -58,7 +61,7 @@ export function validateIban(value) {
   }
 
   if (remainder !== 1n) {
-    return { valid: false, message: 'La clé de contrôle modulo 97 de l\'IBAN est invalide.' };
+    return { valid: false, message: "La clé de contrôle modulo 97 de l'IBAN est invalide." };
   }
 
   return {

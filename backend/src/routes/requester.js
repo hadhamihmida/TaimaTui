@@ -28,6 +28,12 @@ router.get('/dashboard', async (req, res) => {
       byProject: {},
       totalRequests: 0,
       totalInvitations: 0,
+      requester: {
+        id: req.user.id,
+        fullName: req.user.full_name,
+        email: req.user.email,
+        projectScope: [],
+      },
     });
   }
 
@@ -39,7 +45,18 @@ router.get('/dashboard', async (req, res) => {
 
   const projectIds = allowedProjects.map((p) => p.id);
   if (projectIds.length === 0) {
-    return res.json({ byStatus: {}, byProject: {}, totalRequests: 0, totalInvitations: 0 });
+    return res.json({
+      byStatus: {},
+      byProject: {},
+      totalRequests: 0,
+      totalInvitations: 0,
+      requester: {
+        id: req.user.id,
+        fullName: req.user.full_name,
+        email: req.user.email,
+        projectScope: userScope,
+      },
+    });
   }
 
   // 1. Compteurs par statut pour les dossiers des projets autorisés
@@ -118,14 +135,19 @@ router.get('/requests', async (req, res) => {
   );
   const projectIds = allowedProjects.map((p) => p.id);
 
+  if (projectIds.length === 0) {
+    return res.json({ requests: [], pagination: { page: 1, pageSize: 10, total: 0, totalPages: 0 } });
+  }
+
   // Vérification de filtre projet
   const requestedProject = req.query.projectId;
+  let targetProjectIds = projectIds;
+
   if (requestedProject) {
-    const isAllowed = allowedProjects.some(
+    const matchedProject = allowedProjects.find(
       (p) => p.id === requestedProject || p.code === requestedProject
     );
-    if (!isAllowed) {
-      // Sécurité : 404 si requête hors périmètre
+    if (!matchedProject) {
       await createAuditLog({
         action: 'OUT_OF_SCOPE_REQUESTS_ACCESS_ATTEMPT',
         performedBy: req.user.id,
@@ -137,6 +159,7 @@ router.get('/requests', async (req, res) => {
         error: { code: 'NOT_FOUND', message: 'Projet introuvable dans votre périmètre.' },
       });
     }
+    targetProjectIds = [matchedProject.id];
   }
 
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -144,7 +167,7 @@ router.get('/requests', async (req, res) => {
   const offset = (page - 1) * pageSize;
 
   let whereSql = 'WHERE vr.project_id IN (?)';
-  const params = [requestedProject ? [allowedProjects.find((p) => p.id === requestedProject || p.code === requestedProject).id] : projectIds];
+  const params = [targetProjectIds];
 
   if (req.query.status) {
     whereSql += ' AND vr.status = ?';
@@ -168,7 +191,7 @@ router.get('/requests', async (req, res) => {
   );
   const total = Number(countRows[0]?.total || 0);
 
-  // Requête principale
+  // Tri
   let orderSql = 'ORDER BY vr.updated_at DESC, vr.created_at DESC';
   if (req.query.sort === 'createdAt:asc') orderSql = 'ORDER BY vr.created_at ASC';
   if (req.query.sort === 'createdAt:desc') orderSql = 'ORDER BY vr.created_at DESC';
@@ -186,8 +209,8 @@ router.get('/requests', async (req, res) => {
      LEFT JOIN vendor_profiles vp ON vr.id = vp.vendor_request_id
      ${whereSql}
      ${orderSql}
-     LIMIT ? OFFSET ?`,
-    [...params, pageSize, offset]
+     LIMIT ${pageSize} OFFSET ${offset}`,
+    params
   );
 
   const requests = rows.map((r) => ({
@@ -208,7 +231,7 @@ router.get('/requests', async (req, res) => {
       companyName: r.company_name || 'Non renseigné',
       vatNumber: r.vat_number || 'Non renseigné',
       country: r.country || null,
-      ibanMasked: maskIban(r.iban), // IBAN masqué par défaut dans les listes (§8.4)
+      ibanMasked: maskIban(r.iban),
     },
   }));
 
@@ -229,6 +252,12 @@ router.get('/requests', async (req, res) => {
 router.get('/requests/:id', async (req, res) => {
   const { id } = req.params;
   const userScope = req.user.projectScope || [];
+
+  if (userScope.length === 0) {
+    return res.status(404).json({
+      error: { code: 'NOT_FOUND', message: 'Dossier introuvable dans votre périmètre.' },
+    });
+  }
 
   const [allowedProjects] = await pool.query(
     'SELECT id, code FROM projects WHERE id IN (?) OR code IN (?)',

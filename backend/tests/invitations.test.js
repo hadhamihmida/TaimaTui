@@ -143,3 +143,4 @@ describe('Invitations & Vendor Account Creation Flow (Phase 3)', () => {
     expect(res.body.error.code).toBe('INVITATION_INVALID');
   });
 });
+

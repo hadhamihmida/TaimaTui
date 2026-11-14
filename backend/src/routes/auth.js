@@ -18,7 +18,6 @@ import {
   createPasswordResetToken,
   findPasswordResetToken,
   markPasswordResetUsed,
-  pool,
 } from '../db/mysql.js';
 import { createAccessToken, createRefreshToken, hashToken } from '../utils/tokens.js';
 import { isStrongPassword, validateEmail } from '../utils/validators.js';
@@ -179,7 +178,6 @@ router.post('/login', async (req, res) => {
 
   const user = await findUserByEmail(email);
   if (!user) {
-    // Message générique sans énumération d'utilisateurs
     return res.status(401).json({
       error: { code: 'INVALID_CREDENTIALS', message: 'Identifiants invalides.' },
     });
@@ -376,11 +374,15 @@ router.post('/forgot-password', async (req, res) => {
     });
 
     const resetUrl = `${config.appUrl}/reset-password?token=${rawToken}`;
-    await sendPasswordResetEmail({
-      to: user.email,
-      resetUrl,
-      locale: user.locale || 'fr',
-    });
+    try {
+      await sendPasswordResetEmail({
+        to: user.email,
+        resetUrl,
+        locale: user.locale || 'fr',
+      });
+    } catch (err) {
+      console.error('Erreur envoi reset email:', err.message);
+    }
 
     await createAuditLog({
       action: 'PASSWORD_RESET_REQUESTED',

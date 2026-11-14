@@ -19,6 +19,7 @@ import {
   validateSwiftBic,
   validateVat,
   validatePhone,
+  validateEmail,
 } from '../utils/validators.js';
 import {
   detectFileTypeFromBuffer,
@@ -48,24 +49,29 @@ const ALLOWED_DOC_TYPES = [
 
 const MANDATORY_DOC_TYPES = ['RIB', 'SWIFT', 'TAX_CERTIFICATE', 'VAT_CERTIFICATE'];
 
+// Schéma tolérant pour autoriser l'enregistrement de brouillon incomplet (null, undefined, vide)
+const optionalString = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((val) => (typeof val === 'string' && val.trim().length > 0 ? val.trim() : null));
+
 const profileUpdateSchema = z.object({
-  companyName: z.string().min(2, 'La raison sociale doit comporter au moins 2 caractères.').optional(),
-  legalForm: z.string().optional(),
-  vatNumber: z.string().optional(),
-  registrationNumber: z.string().optional(),
-  addressLine: z.string().optional(),
-  postalCode: z.string().optional(),
-  city: z.string().optional(),
-  country: z.string().length(2, 'Le code pays doit comporter 2 lettres (ISO 3166-1).').optional(),
-  iban: z.string().optional(),
-  swiftBic: z.string().optional(),
-  accountHolder: z.string().optional(),
-  bankName: z.string().optional(),
-  contactFirstName: z.string().optional(),
-  contactLastName: z.string().optional(),
-  contactEmail: z.string().email('Format email de contact invalide.').optional(),
-  contactPhone: z.string().optional(),
-  contactJobTitle: z.string().optional(),
+  companyName: optionalString,
+  legalForm: optionalString,
+  vatNumber: optionalString,
+  registrationNumber: optionalString,
+  addressLine: optionalString,
+  postalCode: optionalString,
+  city: optionalString,
+  country: optionalString,
+  iban: optionalString,
+  swiftBic: optionalString,
+  accountHolder: optionalString,
+  bankName: optionalString,
+  contactFirstName: optionalString,
+  contactLastName: optionalString,
+  contactEmail: optionalString,
+  contactPhone: optionalString,
+  contactJobTitle: optionalString,
 });
 
 function calculateCompletionPercent(profile, documents) {
@@ -80,7 +86,7 @@ function calculateCompletionPercent(profile, documents) {
     if (profile.contact_email) score++;
   }
 
-  const docTypes = (documents || []).map((d) => d.type);
+  const docTypes = (documents || []).filter((d) => d.is_current).map((d) => d.type);
   const hasRib = docTypes.includes('RIB');
   const hasTax = docTypes.includes('TAX_CERTIFICATE') || docTypes.includes('VAT_CERTIFICATE');
 
@@ -158,6 +164,26 @@ router.put('/request/profile', async (req, res) => {
   const data = parsed.data;
   const errors = {};
 
+  if (data.companyName && data.companyName.length < 2) {
+    errors.companyName = 'La raison sociale doit comporter au moins 2 caractères.';
+  }
+
+  if (data.country) {
+    if (data.country.length !== 2) {
+      errors.country = 'Le code pays doit comporter 2 lettres (ISO 3166-1).';
+    } else {
+      data.country = data.country.toUpperCase();
+    }
+  }
+
+  if (data.contactEmail) {
+    if (!validateEmail(data.contactEmail)) {
+      errors.contactEmail = 'Format email de contact invalide.';
+    } else {
+      data.contactEmail = data.contactEmail.toLowerCase();
+    }
+  }
+
   let normalizedIban = null;
   if (data.iban) {
     const ibanCheck = validateIban(data.iban);
@@ -227,154 +253,158 @@ router.put('/request/profile', async (req, res) => {
 // -----------------------------------------------------------
 // POST /api/v1/vendor/request/documents (Upload sécurisé multipart)
 // -----------------------------------------------------------
-router.post('/request/documents', (req, res, next) => {
-  upload.single('file')(req, res, (err) => {
-    if (err) {
-      if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({
-          error: {
-            code: 'FILE_TOO_LARGE',
-            message: `La taille du fichier dépasse la limite autorisée de ${config.upload.maxMb} Mo.`,
-          },
+router.post(
+  '/request/documents',
+  (req, res, next) => {
+    upload.single('file')(req, res, (err) => {
+      if (err) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(413).json({
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message: `La taille du fichier dépasse la limite autorisée de ${config.upload.maxMb} Mo.`,
+            },
+          });
+        }
+        return res.status(400).json({
+          error: { code: 'UPLOAD_ERROR', message: err.message },
         });
       }
+      next();
+    });
+  },
+  async (req, res) => {
+    const file = req.file;
+    if (!file) {
       return res.status(400).json({
-        error: { code: 'UPLOAD_ERROR', message: err.message },
+        error: { code: 'FILE_REQUIRED', message: 'Aucun fichier n\'a été fourni.' },
       });
     }
-    next();
-  });
-}, async (req, res) => {
-  const file = req.file;
-  if (!file) {
-    return res.status(400).json({
-      error: { code: 'FILE_REQUIRED', message: 'Aucun fichier n\'a été fourni.' },
-    });
-  }
 
-  const docType = String(req.body.type || '').trim().toUpperCase();
-  if (!ALLOWED_DOC_TYPES.includes(docType)) {
-    return res.status(400).json({
-      error: {
-        code: 'INVALID_DOCUMENT_TYPE',
-        message: `Type de pièce justificative invalide. Types acceptés: ${ALLOWED_DOC_TYPES.join(', ')}.`,
-      },
-    });
-  }
+    const docType = String(req.body.type || '').trim().toUpperCase();
+    if (!ALLOWED_DOC_TYPES.includes(docType)) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_DOCUMENT_TYPE',
+          message: `Type de pièce justificative invalide. Types acceptés: ${ALLOWED_DOC_TYPES.join(', ')}.`,
+        },
+      });
+    }
 
-  const request = await getVendorRequestByVendorUserId(req.user.id);
-  if (!request) {
-    return res.status(404).json({
-      error: { code: 'REQUEST_NOT_FOUND', message: 'Dossier introuvable.' },
-    });
-  }
+    const request = await getVendorRequestByVendorUserId(req.user.id);
+    if (!request) {
+      return res.status(404).json({
+        error: { code: 'REQUEST_NOT_FOUND', message: 'Dossier introuvable.' },
+      });
+    }
 
-  if (['PENDING', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'].includes(request.status)) {
-    return res.status(400).json({
-      error: {
-        code: 'REQUEST_LOCKED',
-        message: 'Impossible d\'ajouter des pièces à un dossier déjà soumis ou validé.',
-      },
-    });
-  }
+    if (['PENDING', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'].includes(request.status)) {
+      return res.status(400).json({
+        error: {
+          code: 'REQUEST_LOCKED',
+          message: 'Impossible d\'ajouter des pièces à un dossier déjà soumis ou validé.',
+        },
+      });
+    }
 
-  const detected = detectFileTypeFromBuffer(file.buffer);
-  if (!detected) {
-    return res.status(415).json({
-      error: {
-        code: 'UNSUPPORTED_MEDIA_TYPE',
-        message: 'Signature de fichier invalide. Seuls les formats PDF, JPEG et PNG réels sont autorisés.',
-      },
-    });
-  }
+    const detected = detectFileTypeFromBuffer(file.buffer);
+    if (!detected) {
+      return res.status(415).json({
+        error: {
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+          message: 'Signature de fichier invalide. Seuls les formats PDF, JPEG et PNG réels sont autorisés.',
+        },
+      });
+    }
 
-  const sha256 = calculateSha256(file.buffer);
+    const sha256 = calculateSha256(file.buffer);
 
-  const [existingDup] = await pool.query(
-    'SELECT id, type, file_name FROM documents WHERE vendor_request_id = ? AND sha256 = ? AND is_current = TRUE',
-    [request.id, sha256]
-  );
+    const [existingDup] = await pool.query(
+      'SELECT id, type, file_name FROM documents WHERE vendor_request_id = ? AND sha256 = ? AND is_current = TRUE',
+      [request.id, sha256]
+    );
 
-  if (existingDup.length > 0) {
-    return res.status(409).json({
-      error: {
-        code: 'DUPLICATE_DOCUMENT',
-        message: `Ce fichier identique (${existingDup[0].file_name}) a déjà été téléversé pour ce dossier.`,
-      },
-    });
-  }
+    if (existingDup.length > 0) {
+      return res.status(409).json({
+        error: {
+          code: 'DUPLICATE_DOCUMENT',
+          message: `Ce fichier identique (${existingDup[0].file_name}) a déjà été téléversé pour ce dossier.`,
+        },
+      });
+    }
 
-  await scanFile(file.buffer, file.originalname);
+    await scanFile(file.buffer, file.originalname);
 
-  const [existingVersion] = await pool.query(
-    'SELECT MAX(version) as max_version FROM documents WHERE vendor_request_id = ? AND type = ?',
-    [request.id, docType]
-  );
-
-  const nextVersion = (existingVersion[0]?.max_version || 0) + 1;
-
-  if (nextVersion > 1) {
-    await pool.query(
-      'UPDATE documents SET is_current = FALSE WHERE vendor_request_id = ? AND type = ?',
+    const [existingVersion] = await pool.query(
+      'SELECT MAX(version) as max_version FROM documents WHERE vendor_request_id = ? AND type = ?',
       [request.id, docType]
     );
+
+    const nextVersion = (existingVersion[0]?.max_version || 0) + 1;
+
+    if (nextVersion > 1) {
+      await pool.query(
+        'UPDATE documents SET is_current = FALSE WHERE vendor_request_id = ? AND type = ?',
+        [request.id, docType]
+      );
+    }
+
+    if (!fs.existsSync(config.upload.dir)) {
+      fs.mkdirSync(config.upload.dir, { recursive: true });
+    }
+
+    const storedName = `${crypto.randomUUID()}.${detected.ext}`;
+    const targetPath = path.join(config.upload.dir, storedName);
+    await fs.promises.writeFile(targetPath, file.buffer);
+
+    const docId = `doc_${crypto.randomUUID()}`;
+    await pool.query(
+      `INSERT INTO documents (
+        id, vendor_request_id, type, file_name, stored_name, mime_type,
+        size_bytes, sha256, version, is_current, uploaded_by, uploaded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())`,
+      [
+        docId,
+        request.id,
+        docType,
+        path.basename(file.originalname).slice(0, 255),
+        storedName,
+        detected.mime,
+        file.size,
+        sha256,
+        nextVersion,
+        req.user.id,
+      ]
+    );
+
+    if (request.current_step < 3) {
+      await pool.query('UPDATE vendorrequest SET current_step = 3 WHERE id = ?', [request.id]);
+    }
+
+    await createAuditLog({
+      action: 'DOCUMENT_UPLOADED',
+      performedBy: req.user.id,
+      vendorRequestId: request.id,
+      newData: { documentId: docId, type: docType, version: nextVersion, sizeBytes: file.size },
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+
+    return res.status(201).json({
+      message: 'Document téléversé avec succès.',
+      document: {
+        id: docId,
+        type: docType,
+        fileName: file.originalname,
+        mimeType: detected.mime,
+        sizeBytes: file.size,
+        version: nextVersion,
+        isCurrent: true,
+        uploadedAt: new Date().toISOString(),
+      },
+    });
   }
-
-  if (!fs.existsSync(config.upload.dir)) {
-    fs.mkdirSync(config.upload.dir, { recursive: true });
-  }
-
-  const storedName = `${crypto.randomUUID()}.${detected.ext}`;
-  const targetPath = path.join(config.upload.dir, storedName);
-  await fs.promises.writeFile(targetPath, file.buffer);
-
-  const docId = `doc_${crypto.randomUUID()}`;
-  await pool.query(
-    `INSERT INTO documents (
-      id, vendor_request_id, type, file_name, stored_name, mime_type,
-      size_bytes, sha256, version, is_current, uploaded_by, uploaded_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())`,
-    [
-      docId,
-      request.id,
-      docType,
-      path.basename(file.originalname).slice(0, 255),
-      storedName,
-      detected.mime,
-      file.size,
-      sha256,
-      nextVersion,
-      req.user.id,
-    ]
-  );
-
-  if (request.current_step < 3) {
-    await pool.query('UPDATE vendorrequest SET current_step = 3 WHERE id = ?', [request.id]);
-  }
-
-  await createAuditLog({
-    action: 'DOCUMENT_UPLOADED',
-    performedBy: req.user.id,
-    vendorRequestId: request.id,
-    newData: { documentId: docId, type: docType, version: nextVersion, sizeBytes: file.size },
-    ip: req.ip,
-    userAgent: req.get('user-agent'),
-  });
-
-  return res.status(201).json({
-    message: 'Document téléversé avec succès.',
-    document: {
-      id: docId,
-      type: docType,
-      fileName: file.originalname,
-      mimeType: detected.mime,
-      sizeBytes: file.size,
-      version: nextVersion,
-      isCurrent: true,
-      uploadedAt: new Date().toISOString(),
-    },
-  });
-});
+);
 
 // -----------------------------------------------------------
 // GET /api/v1/vendor/request/documents/:id/download
@@ -514,7 +544,7 @@ router.post('/request/submit', async (req, res) => {
     });
   }
 
-  const bicValidation = validateSwiftBic(profile.swift_bic || profile.swiftBic, profile.iban);
+  const bicValidation = validateSwiftBic(profile.swift_bic, profile.iban);
   if (!bicValidation.valid) {
     return res.status(400).json({
       error: { code: 'INVALID_BIC', message: bicValidation.message },

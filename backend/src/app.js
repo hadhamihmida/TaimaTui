@@ -54,6 +54,7 @@ app.use((err, req, res, next) => {
       code: err.code || 'INTERNAL_SERVER_ERROR',
       message: err.message || 'Une erreur inattendue est survenue.',
       fields: err.fields || undefined,
+      missing: err.missing || undefined,
     },
   });
 });
