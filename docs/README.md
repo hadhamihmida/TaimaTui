@@ -149,3 +149,4 @@ npm run dev
 * **Solution** :
   * Si vous avez configuré un mot de passe pour `root` dans XAMPP, renseignez-le dans `backend/.env` : `DB_PASSWORD=mon_mot_de_passe`.
   * Si aucun mot de passe n'est configuré (installation standard XAMPP), laissez `DB_PASSWORD=` vide.
+
