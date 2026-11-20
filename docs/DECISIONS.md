@@ -58,11 +58,22 @@ La mission consiste à livrer les modules **M2 (Portail Fournisseur)** et **M3 (
 - Composants ergonomiques, retour d'état immédiat (loading skeletons, empty states, toasts de confirmation, messages d'erreurs contextuels).
 - Internationalisation native (FR, EN, AR) avec bascule instantanée, support RTL complet pour l'arabe tout en maintenant l'IBAN et les montants en LTR, et absence totale de texte en dur dans les composants.
 
+### 2.7 Modules M4 (Master Data Agent) & M9 (Manager) — Décision Métier d'Orchestration (§2)
+- **Arbitrage M4-03 / M9-01** :
+  - **Action de l'Agent `Valider (niveau 1)` (anciennement libellé Approved)** : L'Agent vérifie l'intégrité des pièces et des données. Lors de sa validation, le dossier passe à l'étape 6 (« Approbation Manager ») tout en maintenant son statut technique à `UNDER_REVIEW`. Il n'est **pas** définitivement approuvé. Un bandeau « En attente de l'approbation du Manager » est affiché.
+  - **Action de l'Agent `Rejected`** : Le dossier passe à l'état `REJECTED`, étape 7 (Clôturé). Commentaire obligatoire d'au moins 10 caractères.
+  - **Action de l'Agent `Missing Information`** : Le dossier passe à l'état `MISSING_INFORMATION`, renvoyé au Fournisseur pour modification et réouverture du formulaire. Commentaire obligatoire d'au moins 10 caractères.
+  - **Décision finale réservée au Manager (M9-01)** : Seul le Manager est habilité à prononcer le statut final `APPROVED` (étape 7), avec écriture automatique dans la table `vendor` et déclenchement de l'export ERP simulé.
+- **Séparation stricte des tâches** : L'Agent qui a effectué la vérification niveau 1 ne peut pas valider le dossier en tant que Manager.
+- **Verrouillage optimiste** : Chaque dossier possède un champ `version` incrémenté lors de toute transition d'état. Tout conflit de révision renvoie une erreur HTTP `409 Conflict`.
+- **Visibilité et non-divulgation** : Le score et niveau de risque (LOW/MEDIUM/HIGH) ainsi que les commentaires internes entre Agent et Manager sont strictement réservés aux rôles `agent` et `manager` et ne sont jamais divulgués au Fournisseur ou au Demandeur.
+
 ---
 
 ## 3. Plan des Migrations SQL
 1. `001_initial_schema.sql` : Tables `projects`, `users`, `user_projects`, `refresh_tokens`, `password_resets`, `vendor_invitations`, `vendorrequest`, `vendor_profiles`, `vendor`, `documents`, `audit_logs`, contraintes, clés étrangères et triggers anti-suppression sur l'audit.
 2. `002_seed_projects.sql` : Insertion idempotente des 3 projets TUI (`WESTERN`, `NORDIC`, `TGBST`).
+3. `003_agent_manager.sql` : Extensions schéma M4/M9 : colonnes `assigned_agent_id`, `agent_verified_by`, `agent_verified_at`, `manager_decision_by`, `manager_decision_at`, `decision_comment`, `version`, `sap_sync_status`, `sap_reference`, `sap_synced_at`, `sap_last_error` sur `vendorrequest` ; tables `request_reviews`, `erp_exports`, `notifications` ; attributs `must_change_password`, `created_by` sur `users` ; index de performance.
 
 ---
 
