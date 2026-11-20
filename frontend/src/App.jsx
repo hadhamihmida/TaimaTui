@@ -10,6 +10,10 @@ import { OnboardingAcceptPage } from './pages/OnboardingAcceptPage.jsx';
 import { VendorDashboardPage } from './pages/VendorDashboardPage.jsx';
 import { RequesterDashboardPage } from './pages/RequesterDashboardPage.jsx';
 import { AdminPage } from './pages/AdminPage.jsx';
+import { AgentQueuePage } from './pages/AgentQueuePage.jsx';
+import { AgentReviewPage } from './pages/AgentReviewPage.jsx';
+import { ManagerDashboardPage } from './pages/ManagerDashboardPage.jsx';
+import { ManagerDecisionPage } from './pages/ManagerDecisionPage.jsx';
 import { NotFoundPage, ForbiddenPage } from './pages/NotFoundPage.jsx';
 
 function ProtectedRoute({ children, allowedRoles }) {
@@ -67,6 +71,10 @@ export default function App() {
               <Navigate to="/vendor" replace />
             ) : user.role === 'admin' ? (
               <Navigate to="/admin" replace />
+            ) : user.role === 'agent' ? (
+              <Navigate to="/agent" replace />
+            ) : user.role === 'manager' ? (
+              <Navigate to="/manager" replace />
             ) : (
               <Navigate to="/requester" replace />
             )
@@ -106,7 +114,51 @@ export default function App() {
         }
       />
 
-      {/* Support Admin Minimal */}
+      {/* Espace Agent Master Data (M4) */}
+      <Route
+        path="/agent"
+        element={
+          <ProtectedRoute allowedRoles={['agent']}>
+            <MainLayout>
+              <AgentQueuePage />
+            </MainLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/agent/requests/:id"
+        element={
+          <ProtectedRoute allowedRoles={['agent']}>
+            <MainLayout>
+              <AgentReviewPage />
+            </MainLayout>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Espace Manager (M9) */}
+      <Route
+        path="/manager"
+        element={
+          <ProtectedRoute allowedRoles={['manager']}>
+            <MainLayout>
+              <ManagerDashboardPage />
+            </MainLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/manager/requests/:id"
+        element={
+          <ProtectedRoute allowedRoles={['manager']}>
+            <MainLayout>
+              <ManagerDecisionPage />
+            </MainLayout>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Support Admin */}
       <Route
         path="/admin"
         element={

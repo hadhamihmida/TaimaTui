@@ -31,6 +31,10 @@ export default [
         URLSearchParams: 'readonly',
         Blob: 'readonly',
         File: 'readonly',
+        URL: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        alert: 'readonly',
       },
     },
     rules: {

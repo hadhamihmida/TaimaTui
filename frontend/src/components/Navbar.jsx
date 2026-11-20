@@ -2,6 +2,7 @@ import React from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
 import { Button } from './Button.jsx';
+import { NotificationBell } from './NotificationBell.jsx';
 
 export function Navbar() {
   const { user, logout } = useAuth();
@@ -48,14 +49,17 @@ export function Navbar() {
 
         {/* Profil utilisateur connecté */}
         {user && (
-          <div className="user-profile-widget">
-            <div className="user-details-summary">
-              <span className="user-name">{user.fullName || user.email}</span>
-              <span className="user-role-badge">{t(`roles.${user.role}`, user.role)}</span>
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <div className="user-profile-widget">
+              <div className="user-details-summary">
+                <span className="user-name">{user.fullName || user.email}</span>
+                <span className="user-role-badge">{t(`roles.${user.role}`, user.role)}</span>
+              </div>
+              <Button variant="outline" size="sm" onClick={logout} className="logout-btn">
+                {t('nav.logout')}
+              </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={logout} className="logout-btn">
-              {t('nav.logout')}
-            </Button>
           </div>
         )}
       </div>

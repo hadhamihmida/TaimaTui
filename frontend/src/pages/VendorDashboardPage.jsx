@@ -249,6 +249,35 @@ export function VendorDashboardPage() {
         </div>
       )}
 
+      {/* Bloc Information si REJECTED */}
+      {requestData?.status === 'REJECTED' && (
+        <div className="alert-card alert-danger-card mb-4" role="alert">
+          <div className="alert-card-header">
+            <span className="alert-icon-lg">✕</span>
+            <h3>Dossier Refusé</h3>
+          </div>
+          <p className="alert-card-desc">Votre dossier a été refusé par l'équipe Master Data Finance.</p>
+          {(requestData?.reviewComment || requestData?.decisionComment) && (
+            <div className="agent-comment-box">
+              Motif : "{requestData?.reviewComment || requestData?.decisionComment}"
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bloc Information si APPROVED */}
+      {requestData?.status === 'APPROVED' && (
+        <div className="alert-card alert-success-card mb-4" role="alert">
+          <div className="alert-card-header">
+            <span className="alert-icon-lg">✓</span>
+            <h3>Dossier Approuvé</h3>
+          </div>
+          <p className="alert-card-desc">
+            Félicitations ! Votre dossier Fournisseur a été définitivement approuvé et synchronisé dans le référentiel Master Data TUI Group.
+          </p>
+        </div>
+      )}
+
       {/* Navigation par Onglets */}
       <div className="portal-tabs" role="tablist">
         <button

@@ -10,6 +10,9 @@ import invitationRoutes from './routes/invitations.js';
 import vendorRoutes from './routes/vendor.js';
 import requesterRoutes from './routes/requester.js';
 import adminRoutes from './routes/admin.js';
+import agentRoutes from './routes/agent.js';
+import managerRoutes from './routes/manager.js';
+import notificationRoutes from './routes/notifications.js';
 
 const app = express();
 
@@ -44,6 +47,9 @@ app.use('/api/v1/invitations', invitationRoutes);
 app.use('/api/v1/vendor', vendorRoutes);
 app.use('/api/v1/requester', requesterRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/agent', agentRoutes);
+app.use('/api/v1/manager', managerRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
 
 // Gestionnaire d'erreurs global
 app.use((err, req, res, next) => {

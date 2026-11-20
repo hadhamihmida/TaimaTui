@@ -47,6 +47,30 @@ export function Sidebar() {
             </NavLink>
           </>
         )}
+
+        {user.role === 'agent' && (
+          <>
+            <NavLink
+              to="/agent"
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            >
+              <span className="sidebar-icon">📑</span>
+              <span>{t('nav.agent', 'File d\'attente (Agent)')}</span>
+            </NavLink>
+          </>
+        )}
+
+        {user.role === 'manager' && (
+          <>
+            <NavLink
+              to="/manager"
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            >
+              <span className="sidebar-icon">⚖️</span>
+              <span>{t('nav.manager', 'Validation & KPI (Manager)')}</span>
+            </NavLink>
+          </>
+        )}
       </nav>
 
       {user.projectScope && user.projectScope.length > 0 && (

@@ -7,7 +7,9 @@
     "logout": "Sign Out",
     "vendor": "Vendor Portal",
     "requester": "Requester Workspace",
-    "admin": "Administration"
+    "admin": "Administration",
+    "agent": "Queue (Agent)",
+    "manager": "Validation & KPI (Manager)"
   },
   "roles": {
     "admin": "Administrator",

@@ -7,7 +7,9 @@
     "logout": "Déconnexion",
     "vendor": "Portail Fournisseur",
     "requester": "Espace Demandeur",
-    "admin": "Administration"
+    "admin": "Administration",
+    "agent": "File d'attente (Agent)",
+    "manager": "Validation & KPI (Manager)"
   },
   "roles": {
     "admin": "Administrateur",
