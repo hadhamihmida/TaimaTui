@@ -45,7 +45,9 @@ export function VendorDashboardPage() {
     try {
       const res = await apiRequest('/vendor/request');
       setRequestData(res.request);
-      setProfile(res.profile || {});
+      const prof = res.profile || {};
+      if (!prof.country) prof.country = 'FR';
+      setProfile(prof);
       setDocuments(res.documents || []);
 
       const timelineRes = await apiRequest('/vendor/request/timeline');
@@ -91,7 +93,7 @@ export function VendorDashboardPage() {
           addressLine: profile.address_line,
           postalCode: profile.postal_code,
           city: profile.city,
-          country: profile.country,
+          country: profile.country || 'FR',
           iban: profile.iban,
           swiftBic: profile.swift_bic,
           accountHolder: profile.account_holder,
@@ -159,7 +161,8 @@ export function VendorDashboardPage() {
       await loadData();
       setActiveTab('timeline');
     } catch (err) {
-      showToast(err.message || 'Échec de la soumission.', 'error');
+      const details = err.missing && err.missing.length > 0 ? ` : ${err.missing.join(', ')}` : '';
+      showToast(`${err.message || 'Échec de la soumission.'}${details}`, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -192,9 +195,6 @@ export function VendorDashboardPage() {
   if (!profile.country) missingItems.push('Pays de domiciliation');
 
   if (!getDoc('RIB')) missingItems.push('Relevé d\'Identité Bancaire (RIB / IBAN)');
-  if (!getDoc('SWIFT')) missingItems.push('Attestation bancaire SWIFT / BIC');
-  if (!getDoc('TAX_CERTIFICATE')) missingItems.push('Attestation de régularité fiscale');
-  if (!getDoc('VAT_CERTIFICATE')) missingItems.push('Certificat d\'assujettissement TVA');
 
   const canSubmit = missingItems.length === 0 && !isLocked;
 
@@ -296,7 +296,7 @@ export function VendorDashboardPage() {
           className={`tab-btn ${activeTab === 'documents' ? 'active' : ''}`}
           onClick={() => setActiveTab('documents')}
         >
-          📁 {t('vendor.tabs.documents')} ({documents.filter((d) => d.is_current).length}/4)
+          📁 {t('vendor.tabs.documents')} ({documents.filter((d) => d.is_current).length} pièce{documents.filter((d) => d.is_current).length > 1 ? 's' : ''})
         </button>
         <button
           type="button"
@@ -561,7 +561,6 @@ export function VendorDashboardPage() {
             <FileDropzone
               type="SWIFT"
               title={t('vendor.docTypes.SWIFT')}
-              required
               currentDoc={getDoc('SWIFT')}
               onUpload={handleUploadDocument}
               onDelete={handleDeleteDocument}
@@ -571,7 +570,6 @@ export function VendorDashboardPage() {
             <FileDropzone
               type="TAX_CERTIFICATE"
               title={t('vendor.docTypes.TAX_CERTIFICATE')}
-              required
               currentDoc={getDoc('TAX_CERTIFICATE')}
               onUpload={handleUploadDocument}
               onDelete={handleDeleteDocument}
@@ -581,7 +579,6 @@ export function VendorDashboardPage() {
             <FileDropzone
               type="VAT_CERTIFICATE"
               title={t('vendor.docTypes.VAT_CERTIFICATE')}
-              required
               currentDoc={getDoc('VAT_CERTIFICATE')}
               onUpload={handleUploadDocument}
               onDelete={handleDeleteDocument}
@@ -658,18 +655,20 @@ export function VendorDashboardPage() {
 
               {/* Statut des pièces justificatives */}
               <div className="summary-card mt-4">
-                <h4>📁 Pièces justificatives obligatoires</h4>
+                <h4>📁 Pièces justificatives</h4>
                 <ul className="doc-check-list">
                   {[
-                    { type: 'RIB', label: 'Relevé d\'Identité Bancaire (RIB)' },
-                    { type: 'SWIFT', label: 'Attestation bancaire SWIFT' },
-                    { type: 'TAX_CERTIFICATE', label: 'Attestation fiscale' },
-                    { type: 'VAT_CERTIFICATE', label: 'Certificat TVA' },
+                    { type: 'RIB', label: 'Relevé d\'Identité Bancaire (RIB / IBAN)', required: true },
+                    { type: 'SWIFT', label: 'Attestation bancaire SWIFT', required: false },
+                    { type: 'TAX_CERTIFICATE', label: 'Attestation fiscale', required: false },
+                    { type: 'VAT_CERTIFICATE', label: 'Certificat TVA', required: false },
+                    { type: 'COMPANY_REGISTRATION', label: 'Extrait Kbis / Registre', required: false },
+                    { type: 'OTHER', label: 'Autre document', required: false },
                   ].map((item) => {
                     const doc = getDoc(item.type);
                     return (
-                      <li key={item.type} className={doc ? 'check-ok' : 'check-missing'}>
-                        {doc ? '✓' : '✗'} {item.label} : {doc ? `Déposé (${doc.file_name})` : 'Manquant'}
+                      <li key={item.type} className={doc ? 'check-ok' : item.required ? 'check-missing' : 'check-optional'}>
+                        {doc ? '✓' : item.required ? '✗' : '○'} {item.label} {item.required ? '(Obligatoire)' : '(Facultatif)'} : {doc ? `Déposé (${doc.file_name})` : item.required ? 'Manquant' : 'Non fourni'}
                       </li>
                     );
                   })}

@@ -47,7 +47,9 @@ const ALLOWED_DOC_TYPES = [
   'OTHER',
 ];
 
-const MANDATORY_DOC_TYPES = ['RIB', 'SWIFT', 'TAX_CERTIFICATE', 'VAT_CERTIFICATE'];
+// Seul le RIB (Relevé d'Identité Bancaire / IBAN) est strictement obligatoire pour soumettre.
+// Les autres pièces (Attestation fiscale, TVA, Kbis, SWIFT) sont facultatives ou complémentaires.
+const MANDATORY_DOC_TYPES = ['RIB'];
 
 // Schéma tolérant pour autoriser l'enregistrement de brouillon incomplet (null, undefined, vide)
 const optionalString = z

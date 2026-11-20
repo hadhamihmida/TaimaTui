@@ -435,7 +435,7 @@ export async function upsertVendorProfile(requestId, data, runner = pool) {
     address_line: data.addressLine !== undefined ? data.addressLine : (existing?.address_line || null),
     postal_code: data.postalCode !== undefined ? data.postalCode : (existing?.postal_code || null),
     city: data.city !== undefined ? data.city : (existing?.city || null),
-    country: data.country !== undefined ? data.country : (existing?.country || null),
+    country: data.country || existing?.country || (data.iban ? data.iban.trim().substring(0, 2).toUpperCase() : 'FR'),
     iban: data.iban !== undefined ? data.iban : (existing?.iban || null),
     swift_bic: data.swiftBic !== undefined ? data.swiftBic : (existing?.swift_bic || null),
     account_holder: data.accountHolder !== undefined ? data.accountHolder : (existing?.account_holder || null),
