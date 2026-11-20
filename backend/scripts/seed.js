@@ -69,6 +69,66 @@ async function seed() {
       }
     }
 
+    // 3. Agent Master Data depuis .env (§12)
+    const agentEmail = (config.agent?.email || '').trim().toLowerCase();
+    const agentPassword = config.agent?.password;
+
+    if (agentEmail && agentPassword) {
+      const [existingAgent] = await conn.query('SELECT id FROM users WHERE LOWER(email) = ?', [agentEmail]);
+      let agentId;
+      if (existingAgent.length > 0) {
+        agentId = existingAgent[0].id;
+        console.log(`[Info] L'Agent ${agentEmail} existe déjà (id: ${agentId}).`);
+      } else {
+        const passwordHash = await bcrypt.hash(agentPassword, 12);
+        agentId = `usr_${crypto.randomUUID()}`;
+        await conn.query(
+          `INSERT INTO users (id, email, password_hash, role, full_name, status, locale)
+           VALUES (?, ?, ?, 'agent', 'Agent Master Data', 'ACTIVE', 'fr')`,
+          [agentId, agentEmail, passwordHash]
+        );
+        console.log(`\x1b[32m[Succès]\x1b[0m Compte Agent Master Data créé : ${agentEmail}`);
+      }
+
+      // Rattachement aux 3 projets
+      for (const proj of projects) {
+        await conn.query(
+          `INSERT INTO user_projects (user_id, project_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE user_id=user_id`,
+          [agentId, proj.id]
+        );
+      }
+    }
+
+    // 4. Manager depuis .env (§12)
+    const managerEmail = (config.manager?.email || '').trim().toLowerCase();
+    const managerPassword = config.manager?.password;
+
+    if (managerEmail && managerPassword) {
+      const [existingManager] = await conn.query('SELECT id FROM users WHERE LOWER(email) = ?', [managerEmail]);
+      let managerId;
+      if (existingManager.length > 0) {
+        managerId = existingManager[0].id;
+        console.log(`[Info] Le Manager ${managerEmail} existe déjà (id: ${managerId}).`);
+      } else {
+        const passwordHash = await bcrypt.hash(managerPassword, 12);
+        managerId = `usr_${crypto.randomUUID()}`;
+        await conn.query(
+          `INSERT INTO users (id, email, password_hash, role, full_name, status, locale)
+           VALUES (?, ?, ?, 'manager', 'Manager Validation & Finance', 'ACTIVE', 'fr')`,
+          [managerId, managerEmail, passwordHash]
+        );
+        console.log(`\x1b[32m[Succès]\x1b[0m Compte Manager créé : ${managerEmail}`);
+      }
+
+      // Rattachement aux 3 projets
+      for (const proj of projects) {
+        await conn.query(
+          `INSERT INTO user_projects (user_id, project_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE user_id=user_id`,
+          [managerId, proj.id]
+        );
+      }
+    }
+
     console.log('--- Initialisation terminée avec succès ---');
   } catch (err) {
     console.error(`[ERREUR SEED] ${err.message}`);

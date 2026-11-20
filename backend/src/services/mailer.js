@@ -126,3 +126,57 @@ export async function sendPasswordResetEmail({ to, resetUrl, locale = 'fr' }) {
   return sendEmail({ to, subject: t.subject, text: t.text });
 }
 
+export async function sendVendorStatusEmail({ to, status, comment, locale = 'fr' }) {
+  const titles = {
+    APPROVED: {
+      fr: 'Félicitations, votre dossier Fournisseur a été approuvé',
+      en: 'Congratulations, your Vendor file has been approved',
+      ar: 'تهانينا، تمت الموافقة على ملف المورد الخاص بك',
+    },
+    REJECTED: {
+      fr: 'Notification : Votre dossier Fournisseur a été refusé',
+      en: 'Notification: Your Vendor file has been rejected',
+      ar: 'إشعار: تم رفض ملف المورد الخاص بك',
+    },
+    MISSING_INFORMATION: {
+      fr: 'Action requise : Complément d\'information demandé pour votre dossier',
+      en: 'Action required: Additional information requested for your file',
+      ar: 'إجراء مطلوب: طلب معلومات إضافية لملفك',
+    },
+  };
+
+  const subject = (titles[status] && titles[status][locale]) || titles[status]?.fr || `Mise à jour de votre dossier (${status})`;
+  const text = `Bonjour,\n\nVotre dossier Fournisseur sur la plateforme Taima a fait l'objet d'une mise à jour de statut : ${status}.\n` +
+    (comment ? `\nRemarque de l'équipe : ${comment}\n` : '') +
+    `\nVous pouvez consulter votre dossier sur la plateforme : ${config.appUrl}/vendor\n\nCordialement,\nL'équipe Master Data Finance TUI Group`;
+
+  return sendEmail({
+    to,
+    subject,
+    text,
+    html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #14213D;">
+      <h2 style="color: #0B3D91;">TUI Group — Plateforme Taima</h2>
+      <p>Votre dossier Fournisseur a changé de statut : <strong>${status}</strong></p>
+      ${comment ? `<div style="background: #F6F8FC; border-left: 4px solid #1558C0; padding: 12px; margin: 16px 0;"><strong>Remarque :</strong> ${comment}</div>` : ''}
+      <p><a href="${config.appUrl}/vendor" style="background-color: #1558C0; color: #FFFFFF; padding: 10px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accéder à mon espace</a></p>
+    </div>`,
+  });
+}
+
+export async function sendNotificationEmail({ to, subject, message }) {
+  return sendEmail({
+    to,
+    subject,
+    text: `${message}\n\nAccédez à la plateforme : ${config.appUrl}`,
+    html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #14213D;">
+      <h3 style="color: #0B3D91;">Notification Taima</h3>
+      <p>${message}</p>
+      <p><a href="${config.appUrl}" style="color: #1558C0;">Se connecter à Taima</a></p>
+    </div>`,
+  });
+}
+
+
+
+
+

@@ -55,6 +55,25 @@ const config = {
     password: process.env.ADMIN_PASSWORD || 'AdminPass!2026Secure',
   },
 
+  agent: {
+    email: process.env.AGENT_EMAIL || 'agent@taima.local',
+    password: process.env.AGENT_PASSWORD || 'AgentPass!2026Secure',
+  },
+
+  manager: {
+    email: process.env.MANAGER_EMAIL || 'manager@taima.local',
+    password: process.env.MANAGER_PASSWORD || 'ManagerPass!2026Secure',
+  },
+
+  erp: {
+    mode: process.env.ERP_MODE || 'mock',
+    mockFailRate: Number(process.env.ERP_MOCK_FAIL_RATE || 0),
+    url: process.env.ERP_URL || '',
+    token: process.env.ERP_TOKEN || '',
+  },
+
+  duplicateThreshold: Number(process.env.DUPLICATE_THRESHOLD || 0.85),
+
   aiEngineUrl: process.env.AI_ENGINE_URL || 'http://localhost:8000',
 };
 

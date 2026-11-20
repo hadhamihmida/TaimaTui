@@ -176,6 +176,7 @@ export async function createUser({
 
 export async function updateUser(id, updates, runner = pool) {
   const allowedFields = [
+    'role',
     'full_name',
     'phone',
     'status',
@@ -184,6 +185,7 @@ export async function updateUser(id, updates, runner = pool) {
     'locked_until',
     'last_login_at',
     'password_hash',
+    'must_change_password',
   ];
 
   const setClauses = [];
@@ -218,6 +220,7 @@ export function getUserPublicProfile(user) {
     phone: user.phone || null,
     locale: user.locale || 'fr',
     projectScope: user.projectScope || [],
+    mustChangePassword: Boolean(user.must_change_password),
     lastLoginAt: user.last_login_at,
     createdAt: user.created_at,
   };

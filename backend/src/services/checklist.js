@@ -1,0 +1,177 @@
+import { validateIban, validateSwiftBic, validateVat } from '../utils/validators.js';
+import { calculateSimilarity, normalizeCompanyName } from '../utils/similarity.js';
+import { pool } from '../db/mysql.js';
+
+export async function computeChecklist(request, profile, documents = []) {
+  const items = [];
+
+  // 1. Contrôle IBAN & Cohérence BIC
+  const iban = profile?.iban;
+  const bic = profile?.swift_bic;
+  if (!iban) {
+    items.push({
+      id: 'iban_check',
+      label: 'Validité de l\'IBAN',
+      status: 'ERROR',
+      message: 'Aucun IBAN renseigné.',
+    });
+  } else {
+    const ibanVal = validateIban(iban);
+    if (!ibanVal.valid) {
+      items.push({
+        id: 'iban_check',
+        label: 'Validité de l\'IBAN (Modulo 97)',
+        status: 'ERROR',
+        message: ibanVal.message || 'IBAN invalide.',
+      });
+    } else {
+      const bicVal = validateSwiftBic(bic, iban);
+      if (!bicVal.valid) {
+        items.push({
+          id: 'iban_check',
+          label: 'Cohérence IBAN et Code BIC',
+          status: 'WARNING',
+          message: bicVal.message || 'Incohérence entre l\'IBAN et le code pays du BIC.',
+        });
+      } else {
+        items.push({
+          id: 'iban_check',
+          label: 'Validité IBAN & Cohérence BIC',
+          status: 'OK',
+          message: 'IBAN valide (Modulo 97) et cohérent avec le code pays du BIC.',
+        });
+      }
+    }
+  }
+
+  // 2. Contrôle TVA intracommunautaire
+  const vatNumber = profile?.vat_number;
+  if (!vatNumber) {
+    items.push({
+      id: 'vat_check',
+      label: 'Format de la TVA intracommunautaire',
+      status: 'WARNING',
+      message: 'Numéro de TVA absent (dispense ou exonération à justifier).',
+    });
+  } else {
+    const vatVal = validateVat(vatNumber, profile.country);
+    if (!vatVal.valid) {
+      items.push({
+        id: 'vat_check',
+        label: 'Format de la TVA intracommunautaire',
+        status: 'WARNING',
+        message: vatVal.message || 'Format de TVA non conforme au pays sélectionné.',
+      });
+    } else {
+      items.push({
+        id: 'vat_check',
+        label: 'Format de la TVA intracommunautaire',
+        status: 'OK',
+        message: 'Format de TVA conforme aux standards européens.',
+      });
+    }
+  }
+
+  // 3. Rapprochement Titulaire du compte / Raison sociale
+  const holder = profile?.account_holder || '';
+  const company = profile?.company_name || '';
+  if (!holder || !company) {
+    items.push({
+      id: 'holder_check',
+      label: 'Concordance Titulaire / Raison sociale',
+      status: 'WARNING',
+      message: 'Titulaire ou raison sociale non renseigné.',
+    });
+  } else {
+    const sim = calculateSimilarity(holder, company);
+    const normHolder = normalizeCompanyName(holder);
+    const normCompany = normalizeCompanyName(company);
+
+    if (normHolder === normCompany || sim >= 0.8) {
+      items.push({
+        id: 'holder_check',
+        label: 'Concordance Titulaire / Raison sociale',
+        status: 'OK',
+        message: `Identité concordante (${Math.round(sim * 100)}% de similarité).`,
+      });
+    } else if (sim >= 0.5) {
+      items.push({
+        id: 'holder_check',
+        label: 'Concordance Titulaire / Raison sociale',
+        status: 'WARNING',
+        message: `Différence constatée entre le titulaire (${holder}) et la raison sociale (${company}).`,
+      });
+    } else {
+      items.push({
+        id: 'holder_check',
+        label: 'Concordance Titulaire / Raison sociale',
+        status: 'ERROR',
+        message: `Titulaire du compte bancaire (${holder}) distinct de la société (${company}). Risque de fraude au RIB.`,
+      });
+    }
+  }
+
+  // 4. Exhaustivité des pièces justificatives obligatoires
+  const mandatory = ['RIB', 'SWIFT', 'TAX_CERTIFICATE', 'VAT_CERTIFICATE'];
+  const currentDocs = (documents || []).filter((d) => d.is_current).map((d) => d.type);
+  const missingDocs = mandatory.filter((m) => !currentDocs.includes(m));
+
+  if (missingDocs.length === 0) {
+    items.push({
+      id: 'docs_check',
+      label: 'Pièces justificatives obligatoires',
+      status: 'OK',
+      message: 'Les 4 pièces justificatives obligatoires sont présentes et à jour.',
+    });
+  } else {
+    items.push({
+      id: 'docs_check',
+      label: 'Pièces justificatives obligatoires',
+      status: 'ERROR',
+      message: `Documents obligatoires manquants : ${missingDocs.join(', ')}.`,
+    });
+  }
+
+  // 5. Détection de modification d'IBAN par rapport à un fournisseur existant (Alerte forte)
+  let ibanModificationDetected = false;
+  let previousIban = null;
+
+  if (profile?.vat_number || profile?.registration_number) {
+    const [existingVendors] = await pool.query(
+      `SELECT id, vendor_name, iban, vat_number, registration_number
+       FROM vendor
+       WHERE (vat_number IS NOT NULL AND vat_number = ?)
+          OR (registration_number IS NOT NULL AND registration_number = ?)
+       LIMIT 1`,
+      [profile.vat_number || '', profile.registration_number || '']
+    );
+
+    if (existingVendors.length > 0) {
+      const existing = existingVendors[0];
+      const cleanCurrentIban = String(profile.iban || '').replace(/\s+/g, '').toUpperCase();
+      const cleanExistingIban = String(existing.iban || '').replace(/\s+/g, '').toUpperCase();
+
+      if (cleanExistingIban && cleanCurrentIban && cleanExistingIban !== cleanCurrentIban) {
+        ibanModificationDetected = true;
+        previousIban = existing.iban;
+        items.push({
+          id: 'iban_change_check',
+          label: 'Alerte : Modification d\'IBAN détectée',
+          status: 'ERROR',
+          message: `Le fournisseur '${existing.vendor_name}' est déjà enregistré avec un IBAN différent (${existing.iban.slice(0, 4)}...${existing.iban.slice(-4)}). Vérification renforcée requise.`,
+        });
+      }
+    }
+  }
+
+  if (!ibanModificationDetected) {
+    items.push({
+      id: 'iban_change_check',
+      label: 'Historique bancaire fournisseur',
+      status: 'OK',
+      message: 'Aucun changement d\'IBAN suspect détecté par rapport au référentiel existant.',
+    });
+  }
+
+  return items;
+}
