@@ -225,6 +225,29 @@ export async function computeRisk(request, profile, documents = []) {
     });
   }
 
+  // 6. Incohérence IBAN formulaire vs document RIB extrait (Pillar D)
+  const ribDoc = (documents || []).find((d) => d.type === 'RIB' && d.is_current);
+  let ribExtracted = null;
+  if (ribDoc?.extracted_data) {
+    ribExtracted = typeof ribDoc.extracted_data === 'string'
+      ? JSON.parse(ribDoc.extracted_data)
+      : ribDoc.extracted_data;
+  }
+  if (ribExtracted?.iban && profile?.iban) {
+    const cleanFormIban = String(profile.iban).replace(/\s+/g, '').toUpperCase();
+    const cleanDocIban = String(ribExtracted.iban).replace(/\s+/g, '').toUpperCase();
+    if (cleanFormIban !== cleanDocIban) {
+      score += 40;
+      factors.push({
+        rule: 'IBAN_FORM_RIB_MISMATCH',
+        label: 'Incohérence IBAN formulaire / RIB',
+        severity: 'HIGH',
+        weight: 40,
+        detail: 'L\'IBAN renseigné dans le formulaire ne correspond pas à l\'IBAN détecté sur le document RIB.',
+      });
+    }
+  }
+
   // Clamping du score entre 0 et 100
   const finalScore = Math.min(100, Math.max(0, score));
 

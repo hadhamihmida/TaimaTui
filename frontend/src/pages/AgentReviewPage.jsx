@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useSocket } from '../context/SocketContext.jsx';
 import { SplitPane } from '../components/SplitPane.jsx';
 import { DocumentViewer } from '../components/DocumentViewer.jsx';
 import { ChecklistItem } from '../components/ChecklistItem.jsx';
@@ -7,6 +8,8 @@ import { RiskBadge } from '../components/RiskBadge.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { Skeleton } from '../components/Skeleton.jsx';
+import { RequestCommentsPanel } from '../components/RequestCommentsPanel.jsx';
+import { getAccessToken } from '../services/api.js';
 
 export function AgentReviewPage() {
   const { id } = useParams();
@@ -24,15 +27,18 @@ export function AgentReviewPage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(false);
 
+  const { subscribe } = useSocket();
+
   const fetchRequest = useCallback(async () => {
     setLoading(true);
     setError(null);
     setConflictError(null);
     try {
+      const token = getAccessToken() || localStorage.getItem('token');
       const res = await fetch(`/api/v1/agent/requests/${id}`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: token ? `Bearer ${token}` : '',
         },
       });
 
@@ -53,6 +59,28 @@ export function AgentReviewPage() {
   useEffect(() => {
     fetchRequest();
   }, [fetchRequest]);
+
+  // Écoute des événements temps réel (Pillar A)
+  useEffect(() => {
+    const unsubscribe = subscribe(
+      ['request:updated', 'comment:new', 'document:analyzed', 'request:status_changed'],
+      (payload) => {
+        if (!payload?.requestId || String(payload.requestId) === String(id)) {
+          fetchRequest();
+        }
+      }
+    );
+
+    const handleTabRefresh = () => fetchRequest();
+    window.addEventListener('taima:tab_focus_refresh', handleTabRefresh);
+    window.addEventListener('taima:fallback_refresh', handleTabRefresh);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('taima:tab_focus_refresh', handleTabRefresh);
+      window.removeEventListener('taima:fallback_refresh', handleTabRefresh);
+    };
+  }, [subscribe, id, fetchRequest]);
 
   const handleCopyIban = (iban) => {
     if (!iban) return;
@@ -218,6 +246,25 @@ export function AgentReviewPage() {
           </div>
         </div>
 
+        {/* Demandeur ayant invité le fournisseur (Pillar B) */}
+        {(data.invitedBy || data.requester) && (
+          <div className="mt-3 p-3 bg-sky-50 border border-sky-200 rounded-lg flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-base">✉️</span>
+              <div>
+                <span className="text-xs text-sky-800 uppercase font-semibold">Fournisseur invité par :</span>
+                <div className="text-sm font-bold text-slate-800">
+                  {(data.invitedBy || data.requester).fullName}
+                </div>
+                <div className="text-xs font-mono text-slate-500">
+                  {(data.invitedBy || data.requester).email}
+                </div>
+              </div>
+            </div>
+            <span className="badge badge-info text-xs">Demandeur TUI</span>
+          </div>
+        )}
+
         {/* Facteurs de risque identifiés */}
         {risk?.factors && risk.factors.length > 0 && (
           <div className="risk-factors-box mt-3">
@@ -258,15 +305,32 @@ export function AgentReviewPage() {
 
       {/* Checklist automatique de conformité */}
       <div className="review-card mb-4">
-        <h3 className="section-title mb-3">Checklist de vérification automatique</h3>
+        <h3 className="section-title mb-3">Checklist de vérification automatique & OCR</h3>
         <div className="checklist-group">
           {(checklist || []).map((item) => (
-            <ChecklistItem
-              key={item.id}
-              label={item.label}
-              status={item.status}
-              message={item.message}
-            />
+            <div key={item.id} className="mb-2">
+              <ChecklistItem
+                label={item.label}
+                status={item.status}
+                message={item.message}
+              />
+              {(item.formValue || item.extractedValue) && (
+                <div className="ml-8 mt-1 p-2 bg-slate-50 border border-slate-200 rounded text-xs flex flex-wrap gap-4 font-mono text-slate-700">
+                  {item.formValue && (
+                    <div>
+                      <span className="text-slate-400 font-sans">Valeur formulaire : </span>
+                      <strong>{item.formValue}</strong>
+                    </div>
+                  )}
+                  {item.extractedValue && (
+                    <div>
+                      <span className="text-slate-400 font-sans">Valeur extraite (pièce) : </span>
+                      <strong className="text-primary-700">{item.extractedValue}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           ))}
         </div>
       </div>
@@ -358,6 +422,16 @@ export function AgentReviewPage() {
             <div className="data-value font-mono">{profile?.contact_phone || '—'}</div>
           </div>
         </div>
+      </div>
+
+      {/* Panneau d'échanges & notes internes (Pillar C) */}
+      <div className="mb-4">
+        <RequestCommentsPanel
+          requestId={id}
+          userRole="agent"
+          defaultOpen={true}
+          title="Échanges & Notes internes Master Data"
+        />
       </div>
     </div>
   );

@@ -28,14 +28,14 @@ describe('Decision Services (Checklist, Similarity, Risk Scoring - Phase 3)', ()
       company_name: 'Acme France SAS',
     };
     const docs = [
-      { type: 'RIB', is_current: true },
+      { type: 'RIB', is_current: true, extracted_data: JSON.stringify({ iban: profile.iban }) },
       { type: 'SWIFT', is_current: true },
       { type: 'TAX_CERTIFICATE', is_current: true },
       { type: 'VAT_CERTIFICATE', is_current: true },
     ];
 
     const checklist = await computeChecklist({ id: 'test_req' }, profile, docs);
-    expect(checklist).toHaveLength(5);
+    expect(checklist).toHaveLength(6);
     expect(checklist.every((c) => c.status === 'OK')).toBe(true);
   });
 
@@ -68,7 +68,7 @@ describe('Decision Services (Checklist, Similarity, Risk Scoring - Phase 3)', ()
       account_holder: 'Brand New Unique Entity 2026',
     };
     const docs = [
-      { type: 'RIB', is_current: true },
+      { type: 'RIB', is_current: true, extracted_data: JSON.stringify({ iban: profile.iban }) },
       { type: 'SWIFT', is_current: true },
       { type: 'TAX_CERTIFICATE', is_current: true },
       { type: 'VAT_CERTIFICATE', is_current: true },

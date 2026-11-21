@@ -8,6 +8,7 @@ import config from '../config.js';
 import { executeTransition } from '../services/workflow.js';
 import { computeChecklist } from '../services/checklist.js';
 import { computeRisk } from '../services/riskScoring.js';
+import { evaluateConsistency } from '../services/docAnalysis.js';
 
 const router = express.Router();
 
@@ -200,12 +201,14 @@ router.get('/queue', async (req, res) => {
             p.id as project_id, p.code as project_code, p.name as project_name,
             vp.company_name, vp.legal_form, vp.vat_number, vp.iban, vp.country,
             u.email as vendor_email,
-            agent.full_name as assigned_agent_name
+            agent.full_name as assigned_agent_name,
+            inviter.id as inviter_id, inviter.full_name as inviter_name, inviter.email as inviter_email
      FROM vendorrequest vr
      JOIN projects p ON vr.project_id = p.id
      LEFT JOIN vendor_profiles vp ON vr.id = vp.vendor_request_id
      JOIN users u ON vr.vendor_user_id = u.id
      LEFT JOIN users agent ON vr.assigned_agent_id = agent.id
+     LEFT JOIN users inviter ON vr.invited_by_user_id = inviter.id
      ${whereSql}
      ${orderClause}
      LIMIT ${numPageSize} OFFSET ${offset}`,
@@ -249,6 +252,11 @@ router.get('/queue', async (req, res) => {
         score: riskData.scorePercent,
       },
       assignedAgent: row.assigned_agent_name || null,
+      invitedBy: row.inviter_id ? {
+        id: row.inviter_id,
+        fullName: row.inviter_name,
+        email: row.inviter_email,
+      } : null,
       version: row.version,
     });
   }
@@ -288,15 +296,19 @@ router.get('/requests/:id', async (req, res) => {
     [id]
   );
 
-  // Demandeur initial
+  // Demandeur initial / Interlocuteur TUI
   let requester = null;
-  if (request.created_by) {
+  if (request.invited_by_user_id || request.created_by) {
+    const inviterId = request.invited_by_user_id || request.created_by;
     const [reqUsers] = await pool.query(
       'SELECT id, full_name, email FROM users WHERE id = ?',
-      [request.created_by]
+      [inviterId]
     );
     requester = reqUsers[0] || null;
   }
+
+  // Analyse de cohérence documentaire (Pillar D)
+  const consistency = evaluateConsistency(profile, docRows);
 
   // Checklist
   const checklist = await computeChecklist(request, profile, docRows);
@@ -335,6 +347,12 @@ router.get('/requests/:id', async (req, res) => {
     profile,
     documents: docRows,
     requester,
+    invitedBy: requester ? {
+      id: requester.id,
+      fullName: requester.full_name,
+      email: requester.email,
+    } : null,
+    consistency,
     checklist,
     risk,
     duplicates: risk.duplicates || [],

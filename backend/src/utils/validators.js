@@ -174,3 +174,12 @@ export function validateEmail(value) {
 export function validatePhone(value) {
   return /^\+[1-9]\d{6,14}$/.test(String(value || '').replace(/[\s-]/g, ''));
 }
+
+export function maskIban(value) {
+  const iban = normalizeIban(value);
+  if (!iban) return '—';
+  if (iban.length < 8) return '****';
+  const prefix = iban.slice(0, 4);
+  const suffix = iban.slice(-4);
+  return `${prefix} **** **** ${suffix}`;
+}

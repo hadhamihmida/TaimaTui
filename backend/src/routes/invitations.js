@@ -21,6 +21,7 @@ import {
 } from '../utils/tokens.js';
 import { isStrongPassword } from '../utils/validators.js';
 import { sendVendorInvitationEmail } from '../services/mailer.js';
+import { emitToRooms } from '../realtime.js';
 
 const router = express.Router();
 
@@ -171,10 +172,10 @@ router.post('/accept', async (req, res) => {
       const requestId = `vreq_${crypto.randomUUID()}`;
       await conn.query(
         `INSERT INTO vendorrequest (
-          id, project_id, invitation_id, vendor_user_id, created_by,
+          id, project_id, invitation_id, vendor_user_id, invited_by_user_id, created_by,
           status, current_step, draft_data, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'DRAFT', 1, '{}', NOW())`,
-        [requestId, inv.project_id, inv.id, userId, inv.invited_by]
+        ) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', 1, '{}', NOW())`,
+        [requestId, inv.project_id, inv.id, userId, inv.invited_by, inv.invited_by]
       );
 
       // 6. Initialiser le profil fournisseur
@@ -243,6 +244,17 @@ router.post('/accept', async (req, res) => {
       sameSite: 'strict',
       maxAge: (config.jwt.refreshTtlDays || 7) * 24 * 60 * 60 * 1000,
     });
+
+    emitToRooms(
+      [`project:${result.request.projectId}`, 'role:agent', 'role:manager', 'role:requester'],
+      'invitation:accepted',
+      {
+        action: 'INVITATION_ACCEPTED',
+        entityType: 'request',
+        requestId: result.request.id,
+        projectId: result.request.projectId,
+      }
+    );
 
     return res.status(201).json({
       accessToken,
@@ -403,6 +415,13 @@ router.post('/', async (req, res) => {
     newData: { invitationId, email, projectId: project.id, expiresAt },
     ip: req.ip,
     userAgent: req.get('user-agent'),
+  });
+
+  emitToRooms([`project:${project.id}`, 'role:agent', 'role:manager'], 'invitation:new', {
+    action: 'INVITATION_NEW',
+    entityType: 'invitation',
+    invitationId,
+    projectId: project.id,
   });
 
   return res.status(201).json({

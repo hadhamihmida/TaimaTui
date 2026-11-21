@@ -1,11 +1,13 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
 import { Button } from './Button.jsx';
 import { NotificationBell } from './NotificationBell.jsx';
 
 export function Navbar() {
   const { user, logout } = useAuth();
+  const { isConnected } = useSocket();
   const { lang, setLang, t } = useTranslation();
 
   return (
@@ -13,6 +15,19 @@ export function Navbar() {
       <div className="header-left">
         <span className="brand-logo">Taima</span>
         <span className="brand-tagline">TUI Group</span>
+        {user && (
+          <div className="ml-4">
+            {isConnected ? (
+              <span className="live-status-pill connected" title="Connexion temps réel active">
+                <span className="pulse-dot" /> En direct
+              </span>
+            ) : (
+              <span className="live-status-pill disconnected" title="Reconnexion en cours (actualisation 30s)">
+                <span className="offline-dot" /> Reconnexion...
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="header-right">

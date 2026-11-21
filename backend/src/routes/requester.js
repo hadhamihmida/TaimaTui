@@ -180,6 +180,15 @@ router.get('/requests', async (req, res) => {
     params.push(search, search, search);
   }
 
+  // Filtrage par Demandeur ayant invité (Pillar B : Moi / Tous / un collègue)
+  if (req.query.invitedBy === 'me') {
+    whereSql += ' AND vr.invited_by_user_id = ?';
+    params.push(req.user.id);
+  } else if (req.query.invitedBy && req.query.invitedBy !== 'all') {
+    whereSql += ' AND vr.invited_by_user_id = ?';
+    params.push(req.query.invitedBy);
+  }
+
   // Comptage total
   const [countRows] = await pool.query(
     `SELECT COUNT(DISTINCT vr.id) as total
@@ -201,11 +210,13 @@ router.get('/requests', async (req, res) => {
   const [rows] = await pool.query(
     `SELECT vr.id, vr.project_id, p.name as project_name, p.code as project_code,
             vr.status, vr.current_step, vr.submitted_at, vr.created_at, vr.updated_at,
+            vr.invited_by_user_id, inv_u.full_name as invited_by_name, inv_u.email as invited_by_email,
             u.id as vendor_user_id, u.full_name as vendor_name, u.email as vendor_email,
             vp.company_name, vp.vat_number, vp.country, vp.iban
      FROM vendorrequest vr
      JOIN projects p ON vr.project_id = p.id
      JOIN users u ON vr.vendor_user_id = u.id
+     LEFT JOIN users inv_u ON vr.invited_by_user_id = inv_u.id
      LEFT JOIN vendor_profiles vp ON vr.id = vp.vendor_request_id
      ${whereSql}
      ${orderSql}
@@ -224,6 +235,15 @@ router.get('/requests', async (req, res) => {
     submittedAt: r.submitted_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    invitedBy: r.invited_by_user_id
+      ? {
+          id: r.invited_by_user_id,
+          name: r.invited_by_name || 'Non spécifié',
+          fullName: r.invited_by_name || 'Non spécifié',
+          email: r.invited_by_email || '',
+          isMe: r.invited_by_user_id === req.user.id,
+        }
+      : null,
     vendor: {
       id: r.vendor_user_id,
       fullName: r.vendor_name,
@@ -267,10 +287,12 @@ router.get('/requests/:id', async (req, res) => {
 
   const [rows] = await pool.query(
     `SELECT vr.*, p.name as project_name, p.code as project_code,
+            inv_u.full_name as invited_by_name, inv_u.email as invited_by_email,
             u.full_name as vendor_name, u.email as vendor_email, u.phone as vendor_phone
      FROM vendorrequest vr
      JOIN projects p ON vr.project_id = p.id
      JOIN users u ON vr.vendor_user_id = u.id
+     LEFT JOIN users inv_u ON vr.invited_by_user_id = inv_u.id
      WHERE vr.id = ? LIMIT 1`,
     [id]
   );
@@ -338,6 +360,12 @@ router.get('/requests/:id', async (req, res) => {
       submittedAt: request.submitted_at,
       createdAt: request.created_at,
       updatedAt: request.updated_at,
+      invitedBy: {
+        id: request.invited_by_user_id,
+        name: request.invited_by_name || 'Non spécifié',
+        email: request.invited_by_email || '',
+        isMe: request.invited_by_user_id === req.user.id,
+      },
       vendor: {
         id: request.vendor_user_id,
         fullName: request.vendor_name,
@@ -349,6 +377,32 @@ router.get('/requests/:id', async (req, res) => {
     documents,
     timeline,
   });
+});
+
+// -----------------------------------------------------------
+// GET /api/v1/requester/colleagues (Liste des collègues du même projet)
+// -----------------------------------------------------------
+router.get('/colleagues', async (req, res) => {
+  const userScope = req.user.projectScope || [];
+  if (userScope.length === 0) return res.json({ colleagues: [] });
+
+  const [allowedProjects] = await pool.query(
+    'SELECT id FROM projects WHERE id IN (?) OR code IN (?)',
+    [userScope, userScope]
+  );
+  const projectIds = allowedProjects.map((p) => p.id);
+  if (projectIds.length === 0) return res.json({ colleagues: [] });
+
+  const [colleagues] = await pool.query(
+    `SELECT DISTINCT u.id, u.full_name, u.email
+     FROM users u
+     JOIN user_projects up ON u.id = up.user_id
+     WHERE up.project_id IN (?) AND u.id != ? AND u.role = 'requester'
+     ORDER BY u.full_name ASC`,
+    [projectIds, req.user.id]
+  );
+
+  return res.json({ colleagues });
 });
 
 export default router;

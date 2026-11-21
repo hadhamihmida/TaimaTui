@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { pool, findUserById, updateUser, createAuditLog } from '../db/mysql.js';
+import { pool, findUserById, updateUser, createAuditLog, revokeAllUserRefreshTokens } from '../db/mysql.js';
 import { sendRequesterApprovedEmail } from '../services/mailer.js';
+import { emitToUser } from '../realtime.js';
 
 const router = express.Router();
 
@@ -145,6 +146,11 @@ router.post('/users', async (req, res) => {
     conn.release();
   }
 
+  emitToUser(userId, 'auth:updated', {
+    action: 'AUTH_UPDATED',
+    projectIds: resolvedProjects.map((p) => p.code),
+  });
+
   await createAuditLog({
     action: 'INTERNAL_USER_CREATED',
     performedBy: req.user.id,
@@ -196,6 +202,8 @@ router.patch('/users/:id/role', async (req, res) => {
 
   await updateUser(id, { role: role.toLowerCase() });
 
+  emitToUser(id, 'auth:updated', { action: 'AUTH_UPDATED', role: role.toLowerCase() });
+
   await createAuditLog({
     action: 'USER_ROLE_CHANGED',
     performedBy: req.user.id,
@@ -230,6 +238,13 @@ router.patch('/users/:id/status', async (req, res) => {
   }
 
   await updateUser(id, { status });
+
+  if (status !== 'ACTIVE') {
+    await revokeAllUserRefreshTokens(id);
+    emitToUser(id, 'auth:revoked', { action: 'AUTH_REVOKED', reason: 'ACCOUNT_DEACTIVATED', status });
+  } else {
+    emitToUser(id, 'auth:updated', { action: 'AUTH_UPDATED', status });
+  }
 
   await createAuditLog({
     action: 'USER_STATUS_CHANGED',
@@ -287,6 +302,11 @@ router.put('/users/:id/projects', async (req, res) => {
     conn.release();
   }
 
+  emitToUser(id, 'auth:updated', {
+    action: 'AUTH_UPDATED',
+    projectIds: resolvedProjects.map((p) => p.code),
+  });
+
   await createAuditLog({
     action: 'USER_PROJECTS_UPDATED',
     performedBy: req.user.id,
@@ -316,6 +336,8 @@ router.post('/users/:id/approve', async (req, res) => {
   }
 
   await updateUser(id, { status: 'ACTIVE' });
+
+  emitToUser(id, 'auth:updated', { action: 'AUTH_UPDATED', status: 'ACTIVE' });
 
   await createAuditLog({
     action: 'REQUESTER_APPROVED',

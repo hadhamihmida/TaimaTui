@@ -193,7 +193,7 @@ describe('Modules M4 (Agent) & M9 (Manager) Integration Tests', () => {
 
   it('8. M9 : Manager consulte la file des dossiers à approuver (étape 6)', async () => {
     const res = await request(app)
-      .get('/api/v1/manager/requests?stage=6')
+      .get('/api/v1/manager/requests?stage=6&pageSize=50')
       .set('Authorization', `Bearer ${managerToken}`);
 
     expect(res.status).toBe(200);

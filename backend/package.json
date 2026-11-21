@@ -22,12 +22,16 @@
     "multer": "^1.4.5-lts.2",
     "mysql2": "^3.1.1",
     "nodemailer": "^6.9.16",
+    "pdf-parse": "^2.4.5",
+    "socket.io": "^4.8.4",
     "taima-platform": "file:..",
+    "tesseract.js": "^7.0.0",
     "uuid": "^11.0.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "eslint": "^9.17.0",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.0.0",
     "vitest": "^2.1.8"
   }

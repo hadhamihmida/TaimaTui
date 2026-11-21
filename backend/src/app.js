@@ -13,6 +13,7 @@ import adminRoutes from './routes/admin.js';
 import agentRoutes from './routes/agent.js';
 import managerRoutes from './routes/manager.js';
 import notificationRoutes from './routes/notifications.js';
+import commentsRoutes from './routes/comments.js';
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/agent', agentRoutes);
 app.use('/api/v1/manager', managerRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/comments', commentsRoutes);
 
 // Gestionnaire d'erreurs global
 app.use((err, req, res, next) => {

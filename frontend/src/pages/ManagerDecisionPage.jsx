@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useSocket } from '../context/SocketContext.jsx';
 import { DocumentViewer } from '../components/DocumentViewer.jsx';
 import { ChecklistItem } from '../components/ChecklistItem.jsx';
 import { RiskBadge } from '../components/RiskBadge.jsx';
@@ -8,6 +9,8 @@ import { DiffView } from '../components/DiffView.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { ConfirmUndoToast } from '../components/ConfirmUndoToast.jsx';
 import { Skeleton } from '../components/Skeleton.jsx';
+import { RequestCommentsPanel } from '../components/RequestCommentsPanel.jsx';
+import { getAccessToken } from '../services/api.js';
 
 export function ManagerDecisionPage() {
   const { id } = useParams();
@@ -27,15 +30,20 @@ export function ManagerDecisionPage() {
   const [modalAction, setModalAction] = useState(null); // 'REJECT' | 'RETURN'
   const [modalComment, setModalComment] = useState('');
 
+  const { subscribe } = useSocket();
+
   const fetchRequestDetails = useCallback(async () => {
     setLoading(true);
     setError(null);
     setConflictError(null);
     try {
+      const token = getAccessToken() || localStorage.getItem('token');
+      const authHeader = token ? `Bearer ${token}` : '';
+
       const res = await fetch(`/api/v1/manager/requests/${id}`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: authHeader,
         },
       });
 
@@ -51,7 +59,7 @@ export function ManagerDecisionPage() {
       const auditRes = await fetch(`/api/v1/manager/requests/${id}/audit`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: authHeader,
         },
       });
       if (auditRes.ok) {
@@ -68,6 +76,28 @@ export function ManagerDecisionPage() {
   useEffect(() => {
     fetchRequestDetails();
   }, [fetchRequestDetails]);
+
+  // Écoute des événements temps réel (Pillar A)
+  useEffect(() => {
+    const unsubscribe = subscribe(
+      ['request:updated', 'comment:new', 'request:approved', 'request:rejected'],
+      (payload) => {
+        if (!payload?.requestId || String(payload.requestId) === String(id)) {
+          fetchRequestDetails();
+        }
+      }
+    );
+
+    const handleTabRefresh = () => fetchRequestDetails();
+    window.addEventListener('taima:tab_focus_refresh', handleTabRefresh);
+    window.addEventListener('taima:fallback_refresh', handleTabRefresh);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('taima:tab_focus_refresh', handleTabRefresh);
+      window.removeEventListener('taima:fallback_refresh', handleTabRefresh);
+    };
+  }, [subscribe, id, fetchRequestDetails]);
 
   // Validation finale (exécution effective)
   const handleApproveFinal = async () => {
@@ -272,6 +302,25 @@ export function ManagerDecisionPage() {
               Validé au niveau 1 par <strong>{request.agentName || 'Agent Master Data'}</strong> le{' '}
               {request.agentVerifiedAt ? new Date(request.agentVerifiedAt).toLocaleString() : '—'}
             </p>
+
+            {/* Demandeur ayant invité le fournisseur (Pillar B) */}
+            {(data.invitedBy || data.requester) && (
+              <div className="mt-3 p-3 bg-sky-50 border border-sky-200 rounded-lg flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-base">✉️</span>
+                  <div>
+                    <span className="text-xs text-sky-800 uppercase font-semibold">Fournisseur invité par :</span>
+                    <div className="text-sm font-bold text-slate-800">
+                      {(data.invitedBy || data.requester).fullName}
+                    </div>
+                    <div className="text-xs font-mono text-slate-500">
+                      {(data.invitedBy || data.requester).email}
+                    </div>
+                  </div>
+                </div>
+                <span className="badge badge-info text-xs">Demandeur TUI</span>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col items-end gap-2">
@@ -409,6 +458,16 @@ export function ManagerDecisionPage() {
             />
           </div>
         </div>
+      </div>
+
+      {/* Panneau d'échanges & notes internes (Pillar C) */}
+      <div className="mb-8">
+        <RequestCommentsPanel
+          requestId={id}
+          userRole="manager"
+          defaultOpen={true}
+          title="Échanges & Notes internes Master Data"
+        />
       </div>
 
       {/* Barre d'action décisionnelle Manager (M9-01) */}

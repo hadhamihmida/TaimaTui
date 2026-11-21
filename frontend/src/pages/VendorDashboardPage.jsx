@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiRequest } from '../services/api.js';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
 import { Stepper } from '../components/Stepper.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { Input, Select } from '../components/Input.jsx';
@@ -8,6 +9,8 @@ import { Button } from '../components/Button.jsx';
 import { FileDropzone } from '../components/FileDropzone.jsx';
 import { SkeletonCard } from '../components/Skeleton.jsx';
 import { ToastContainer } from '../components/Modal.jsx';
+import { ConsistencyCard } from '../components/ConsistencyCard.jsx';
+import { RequestCommentsPanel } from '../components/RequestCommentsPanel.jsx';
 
 export function VendorDashboardPage() {
   const { t } = useTranslation();
@@ -22,7 +25,13 @@ export function VendorDashboardPage() {
   const [profile, setProfile] = useState({});
   const [documents, setDocuments] = useState([]);
   const [timeline, setTimeline] = useState([]);
+  const [interlocutor, setInterlocutor] = useState(null);
+  const [consistency, setConsistency] = useState(null);
   const [confirmCertified, setConfirmCertified] = useState(false);
+
+  // Détection de modifications non enregistrées pour mise à jour non destructive
+  const initialProfileRef = useRef(null);
+  const [hasExternalUpdate, setHasExternalUpdate] = useState(false);
 
   // Sections repliables du profil
   const [openSections, setOpenSections] = useState({
@@ -32,6 +41,7 @@ export function VendorDashboardPage() {
   });
 
   const [validationErrors, setValidationErrors] = useState({});
+  const { subscribe } = useSocket();
 
   const showToast = (message, type = 'info') => {
     const id = Date.now();
@@ -41,14 +51,24 @@ export function VendorDashboardPage() {
     }, 4000);
   };
 
-  const loadData = async () => {
+  const isFormDirty = () => {
+    if (!initialProfileRef.current) return false;
+    return JSON.stringify(profile) !== JSON.stringify(initialProfileRef.current);
+  };
+
+  const loadData = useCallback(async (isSilent = false) => {
     try {
+      if (!isSilent) setLoading(true);
       const res = await apiRequest('/vendor/request');
       setRequestData(res.request);
       const prof = res.profile || {};
       if (!prof.country) prof.country = 'FR';
       setProfile(prof);
+      initialProfileRef.current = prof;
       setDocuments(res.documents || []);
+      setInterlocutor(res.interlocutor || null);
+      setConsistency(res.consistency || null);
+      setHasExternalUpdate(false);
 
       const timelineRes = await apiRequest('/vendor/request/timeline');
       setTimeline(timelineRes.timeline || []);
@@ -57,11 +77,49 @@ export function VendorDashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  // Écoute des événements temps réel (Pillar A)
+  useEffect(() => {
+    const unsubscribe = subscribe(
+      [
+        'request:updated',
+        'request:status_changed',
+        'request:missing_info',
+        'request:approved',
+        'request:rejected',
+        'document:analyzed',
+      ],
+      (payload) => {
+        if (!requestData || String(payload?.requestId) === String(requestData.id)) {
+          if (isFormDirty()) {
+            setHasExternalUpdate(true);
+          } else {
+            loadData(true);
+          }
+        }
+      }
+    );
+
+    // Fallbacks sur onglet visible ou intervalle 30s
+    const handleTabRefresh = () => {
+      if (!isFormDirty()) {
+        loadData(true);
+      }
+    };
+    window.addEventListener('taima:tab_focus_refresh', handleTabRefresh);
+    window.addEventListener('taima:fallback_refresh', handleTabRefresh);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('taima:tab_focus_refresh', handleTabRefresh);
+      window.removeEventListener('taima:fallback_refresh', handleTabRefresh);
+    };
+  }, [subscribe, requestData, loadData]);
 
   const toggleSection = (sec) => {
     setOpenSections((prev) => ({ ...prev, [sec]: !prev[sec] }));
@@ -196,11 +254,51 @@ export function VendorDashboardPage() {
 
   if (!getDoc('RIB')) missingItems.push('Relevé d\'Identité Bancaire (RIB / IBAN)');
 
-  const canSubmit = missingItems.length === 0 && !isLocked;
+  const consistencyOk = consistency ? consistency.canSubmit !== false : true;
+  const canSubmit = missingItems.length === 0 && !isLocked && consistencyOk;
 
   return (
     <div className="portal-container">
       <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+
+      {/* Bandeau de mise à jour concurrente non destructive (Pillar A) */}
+      {hasExternalUpdate && (
+        <div className="concurrent-update-banner">
+          <div className="flex items-center gap-2">
+            <span>⚠️</span>
+            <span>Ce dossier a été mis à jour par l'équipe TUI pendant votre saisie.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="primary" onClick={() => loadData(false)}>
+              Recharger
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setHasExternalUpdate(false)}>
+              Garder mes modifications
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Encadré « Votre interlocuteur TUI » (Pillar B) */}
+      {interlocutor && (
+        <div className="interlocutor-card">
+          <div className="interlocutor-info">
+            <div className="interlocutor-avatar">
+              {interlocutor.fullName?.charAt(0) || 'T'}
+            </div>
+            <div>
+              <div className="text-xs uppercase font-bold text-sky-800 tracking-wider">
+                Votre interlocuteur TUI
+              </div>
+              <div className="font-bold text-slate-800 text-base">{interlocutor.fullName}</div>
+              <div className="text-xs text-slate-500 font-mono">{interlocutor.email}</div>
+            </div>
+          </div>
+          <div className="text-xs text-sky-700 bg-sky-50 px-3 py-1.5 rounded-full border border-sky-200 font-medium">
+            Demandeur TUI assigné
+          </div>
+        </div>
+      )}
 
       {/* En-tête avec Statut et Titre */}
       <div className="portal-header-card">
@@ -653,6 +751,11 @@ export function VendorDashboardPage() {
                 </div>
               </div>
 
+              {/* Analyse de cohérence documentaire (Pillar D) */}
+              <div className="mt-4">
+                <ConsistencyCard consistency={consistency} />
+              </div>
+
               {/* Statut des pièces justificatives */}
               <div className="summary-card mt-4">
                 <h4>📁 Pièces justificatives</h4>
@@ -752,6 +855,16 @@ export function VendorDashboardPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Panneau d'échanges et commentaires temps réel (Pillar C) */}
+      {requestData?.id && (
+        <RequestCommentsPanel
+          requestId={requestData.id}
+          userRole="vendor"
+          isClosed={['APPROVED', 'REJECTED'].includes(requestData.status)}
+          title="Échanges avec votre interlocuteur TUI"
+        />
       )}
     </div>
   );

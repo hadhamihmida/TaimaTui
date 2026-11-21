@@ -1,4 +1,4 @@
-import { validateIban, validateSwiftBic, validateVat } from '../utils/validators.js';
+import { validateIban, validateSwiftBic, validateVat, maskIban } from '../utils/validators.js';
 import { calculateSimilarity, normalizeCompanyName } from '../utils/similarity.js';
 import { pool } from '../db/mysql.js';
 
@@ -129,6 +129,69 @@ export async function computeChecklist(request, profile, documents = []) {
       label: 'Pièces justificatives obligatoires',
       status: 'ERROR',
       message: `Documents obligatoires manquants : ${missingDocs.join(', ')}.`,
+    });
+  }
+
+  // 4b. Contrôle OCR de concordance IBAN formulaire / RIB déposé
+  const ribDoc = (documents || []).find((d) => d.type === 'RIB' && (d.is_current === undefined || d.is_current === true || d.is_current === 1));
+  let ribExtracted = null;
+  if (ribDoc && ribDoc.extracted_data) {
+    try {
+      ribExtracted = typeof ribDoc.extracted_data === 'string' ? JSON.parse(ribDoc.extracted_data) : ribDoc.extracted_data;
+    } catch (_e) {
+      ribExtracted = null;
+    }
+  }
+
+  if (!ribDoc) {
+    items.push({
+      id: 'ocr_iban_check',
+      label: 'Concordance IBAN formulaire / Pièce RIB',
+      status: 'ERROR',
+      message: 'Pièce justificative RIB manquante pour vérifier l\'IBAN.',
+      formValue: profile?.iban ? maskIban(profile.iban) : null,
+      extractedValue: null,
+    });
+  } else if (ribExtracted?.iban && profile?.iban) {
+    const cleanForm = String(profile.iban).replace(/\s+/g, '').toUpperCase();
+    const cleanDoc = String(ribExtracted.iban).replace(/\s+/g, '').toUpperCase();
+
+    if (cleanForm === cleanDoc) {
+      items.push({
+        id: 'ocr_iban_check',
+        label: 'Concordance IBAN formulaire / Pièce RIB',
+        status: 'OK',
+        message: 'L\'IBAN saisi correspond à l\'IBAN extrait de la pièce RIB.',
+        formValue: maskIban(cleanForm),
+        extractedValue: maskIban(cleanDoc),
+      });
+    } else {
+      items.push({
+        id: 'ocr_iban_check',
+        label: 'Concordance IBAN formulaire / Pièce RIB',
+        status: 'ERROR',
+        message: `Discordance : L'IBAN saisi (${maskIban(cleanForm)}) ne correspond pas au RIB (${maskIban(cleanDoc)}).`,
+        formValue: maskIban(cleanForm),
+        extractedValue: maskIban(cleanDoc),
+      });
+    }
+  } else if (ribDoc.ocr_status === 'UNVERIFIABLE' || !ribExtracted?.iban) {
+    items.push({
+      id: 'ocr_iban_check',
+      label: 'Concordance IBAN formulaire / Pièce RIB',
+      status: 'UNVERIFIABLE',
+      message: 'L\'IBAN n\'a pas pu être extrait automatiquement du document RIB (document scanné ou image). Un contrôle visuel est requis.',
+      formValue: profile?.iban ? maskIban(profile.iban) : null,
+      extractedValue: 'Non extractible (contrôle visuel)',
+    });
+  } else {
+    items.push({
+      id: 'ocr_iban_check',
+      label: 'Concordance IBAN formulaire / Pièce RIB',
+      status: 'OK',
+      message: 'Document RIB présent.',
+      formValue: profile?.iban ? maskIban(profile.iban) : null,
+      extractedValue: null,
     });
   }
 

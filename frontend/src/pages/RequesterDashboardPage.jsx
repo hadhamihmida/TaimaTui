@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { MiniStepper } from '../components/Stepper.jsx';
@@ -8,9 +10,12 @@ import { Input, Select } from '../components/Input.jsx';
 import { Button } from '../components/Button.jsx';
 import { Modal, ToastContainer } from '../components/Modal.jsx';
 import { SkeletonCard } from '../components/Skeleton.jsx';
+import { RequestCommentsPanel } from '../components/RequestCommentsPanel.jsx';
 
 export function RequesterDashboardPage() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const { subscribe } = useSocket();
 
   const [activeTab, setActiveTab] = useState('dossiers');
   const [loading, setLoading] = useState(true);
@@ -22,6 +27,8 @@ export function RequesterDashboardPage() {
   const [pagination, setPagination] = useState({ page: 1, pageSize: 10, total: 0, totalPages: 0 });
   const [filterProject, setFilterProject] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [filterInvitedBy, setFilterInvitedBy] = useState('all');
+  const [colleagues, setColleagues] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingRequests, setLoadingRequests] = useState(false);
 
@@ -58,7 +65,7 @@ export function RequesterDashboardPage() {
     }
   };
 
-  const loadRequests = async (page = 1) => {
+  const loadRequests = useCallback(async (page = 1) => {
     setLoadingRequests(true);
     try {
       const queryParams = new URLSearchParams({
@@ -67,6 +74,7 @@ export function RequesterDashboardPage() {
       });
       if (filterProject) queryParams.set('projectId', filterProject);
       if (filterStatus) queryParams.set('status', filterStatus);
+      if (filterInvitedBy && filterInvitedBy !== 'all') queryParams.set('invitedBy', filterInvitedBy);
       if (searchQuery) queryParams.set('q', searchQuery);
 
       const res = await apiRequest(`/requester/requests?${queryParams.toString()}`);
@@ -77,7 +85,7 @@ export function RequesterDashboardPage() {
     } finally {
       setLoadingRequests(false);
     }
-  };
+  }, [filterProject, filterStatus, filterInvitedBy, searchQuery]);
 
   const loadInvitations = async () => {
     try {
@@ -88,13 +96,55 @@ export function RequesterDashboardPage() {
     }
   };
 
+  const loadColleagues = async () => {
+    try {
+      const res = await apiRequest('/requester/colleagues');
+      setColleagues(res.colleagues || []);
+    } catch (_err) {}
+  };
+
   useEffect(() => {
     async function init() {
-      await Promise.all([loadDashboard(), loadRequests(1), loadInvitations()]);
+      await Promise.all([loadDashboard(), loadRequests(1), loadInvitations(), loadColleagues()]);
       setLoading(false);
     }
     init();
-  }, []);
+  }, [loadRequests]);
+
+  // Écoute des notifications temps réel (Pillar A)
+  useEffect(() => {
+    const unsubscribe = subscribe(
+      [
+        'request:submitted',
+        'request:status_changed',
+        'request:approved',
+        'request:rejected',
+        'request:missing_info',
+        'invitation:new',
+        'invitation:accepted',
+        'comment:new',
+      ],
+      () => {
+        loadDashboard();
+        loadRequests(pagination.page);
+        loadInvitations();
+      }
+    );
+
+    const handleTabRefresh = () => {
+      loadDashboard();
+      loadRequests(pagination.page);
+      loadInvitations();
+    };
+    window.addEventListener('taima:tab_focus_refresh', handleTabRefresh);
+    window.addEventListener('taima:fallback_refresh', handleTabRefresh);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('taima:tab_focus_refresh', handleTabRefresh);
+      window.removeEventListener('taima:fallback_refresh', handleTabRefresh);
+    };
+  }, [subscribe, pagination.page, loadRequests]);
 
   const handleApplyFilters = (e) => {
     e.preventDefault();
@@ -302,6 +352,21 @@ export function RequesterDashboardPage() {
                 className="filter-select"
               />
 
+              <Select
+                value={filterInvitedBy}
+                onChange={(e) => setFilterInvitedBy(e.target.value)}
+                placeholder="Invité par : Tous"
+                options={[
+                  { value: 'all', label: 'Invité par : Tous les demandeurs' },
+                  { value: 'me', label: 'Invité par : Mes dossiers (Moi)' },
+                  ...colleagues.map((c) => ({
+                    value: c.id,
+                    label: `Invité par : ${c.full_name}`,
+                  })),
+                ]}
+                className="filter-select"
+              />
+
               <Button type="submit" variant="secondary" loading={loadingRequests}>
                 Filtrer
               </Button>
@@ -327,6 +392,22 @@ export function RequesterDashboardPage() {
                     <div className="text-sm text-muted">{row.vendor.fullName} ({row.vendor.email})</div>
                   </div>
                 ),
+              },
+              {
+                key: 'invitedBy',
+                header: 'Invité par',
+                render: (row) => {
+                  if (!row.invitedBy) return <span className="text-muted">—</span>;
+                  const isMe = row.invitedBy.id === user?.id;
+                  return isMe ? (
+                    <span className="badge badge-primary font-semibold">Moi</span>
+                  ) : (
+                    <div>
+                      <span className="text-sm font-medium text-slate-700">{row.invitedBy.fullName}</span>
+                      <div className="text-xs text-muted font-mono">{row.invitedBy.email}</div>
+                    </div>
+                  );
+                },
               },
               {
                 key: 'project',
@@ -617,6 +698,16 @@ export function RequesterDashboardPage() {
                 ))}
               </ul>
             </div>
+
+            {/* Échanges & Commentaires (Pillar C) */}
+            {selectedDossier?.request?.id && (
+              <RequestCommentsPanel
+                requestId={selectedDossier.request.id}
+                userRole="requester"
+                defaultOpen={true}
+                title="Échanges sur le dossier"
+              />
+            )}
           </div>
         )}
       </Modal>

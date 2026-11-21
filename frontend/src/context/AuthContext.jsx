@@ -48,6 +48,14 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     try {
+      if (typeof window !== 'undefined') {
+        if (window.BroadcastChannel) {
+          const bc = new BroadcastChannel('taima_sync_channel');
+          bc.postMessage({ type: 'LOGOUT' });
+          bc.close();
+        }
+        localStorage.setItem('taima_logout_sync', Date.now().toString());
+      }
       await apiRequest('/auth/logout', { method: 'POST' });
     } catch (_err) {
       // Ignorer

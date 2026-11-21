@@ -7,6 +7,7 @@ import {
   notifyAgentsNewRequest,
   notifyManagersRequestReady,
 } from './notificationService.js';
+import { emitToRooms } from '../realtime.js';
 
 /**
  * Transitions d'état autorisées par rôle (§5.1)
@@ -263,6 +264,17 @@ export async function executeTransition({
         [targetStatus, targetStep, comment, newVersion, requestId]
       );
     } else if (action === 'APPROVE' || action === 'ERP_RETRY') {
+      // Vérification que le profil n'a pas été modifié depuis la validation de l'Agent
+      if (action === 'APPROVE' && request.agent_verified_at && profile?.updated_at) {
+        if (new Date(profile.updated_at).getTime() > new Date(request.agent_verified_at).getTime() + 1000) {
+          throw {
+            statusCode: 409,
+            code: 'PROFILE_MODIFIED_SINCE_VERIFICATION',
+            message: 'Le profil fournisseur a été modifié après la validation de l\'Agent. Un nouvel examen est requis.',
+          };
+        }
+      }
+
       // 2.a Export ERP simulé / réel (§5.3 & §6.4)
       const erpPayload = {
         requestId,
@@ -305,6 +317,8 @@ export async function executeTransition({
         if (existingVendors.length > 0) {
           await conn.query(
             `UPDATE vendor SET
+              project_id = ?,
+              invited_by_user_id = ?,
               vendor_name = ?,
               vat_number = ?,
               registration_number = ?,
@@ -314,6 +328,8 @@ export async function executeTransition({
               updated_at = NOW()
              WHERE id = ?`,
             [
+              request.project_id,
+              request.invited_by_user_id || null,
               profile.company_name,
               profile.vat_number,
               profile.registration_number,
@@ -326,11 +342,13 @@ export async function executeTransition({
         } else {
           const vendorId = `vnd_${crypto.randomUUID()}`;
           await conn.query(
-            `INSERT INTO vendor (id, vendor_request_id, vendor_name, vat_number, registration_number, address, iban, bic_swift, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+            `INSERT INTO vendor (id, vendor_request_id, project_id, invited_by_user_id, vendor_name, vat_number, registration_number, address, iban, bic_swift, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
               vendorId,
               requestId,
+              request.project_id,
+              request.invited_by_user_id || null,
               profile.company_name,
               profile.vat_number,
               profile.registration_number,
@@ -458,6 +476,8 @@ export async function executeTransition({
     return {
       success: true,
       requestId,
+      projectId: request.project_id,
+      vendorUserId: request.vendor_user_id,
       status: targetStatus,
       currentStep: targetStep,
       version: newVersion,
@@ -465,4 +485,19 @@ export async function executeTransition({
       sapSyncStatus,
     };
   });
+
+  // Diffusion temps réel Socket.IO (Pillar A)
+  emitToRooms(
+    [`project:${result.projectId}`, `user:${result.vendorUserId}`, 'role:agent', 'role:manager'],
+    'request:updated',
+    {
+      action: `REQUEST_${action}`,
+      entityType: 'request',
+      requestId,
+      projectId: result.projectId,
+      version: result.version,
+    }
+  );
+
+  return result;
 }

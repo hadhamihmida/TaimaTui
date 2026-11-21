@@ -26,6 +26,8 @@ import {
   calculateSha256,
   scanFile,
 } from '../utils/fileSecurity.js';
+import { analyzeDocumentAsync, evaluateConsistency } from '../services/docAnalysis.js';
+import { emitToRooms } from '../realtime.js';
 
 const router = express.Router();
 
@@ -110,6 +112,7 @@ router.get('/request', async (req, res) => {
   }
 
   const completionPercent = calculateCompletionPercent(request.profile, request.documents);
+  const consistency = evaluateConsistency(request.profile, request.documents);
 
   return res.json({
     request: {
@@ -125,10 +128,16 @@ router.get('/request', async (req, res) => {
       lastStatusChangeAt: request.last_status_change_at,
       createdAt: request.created_at,
       updatedAt: request.updated_at,
+      version: request.version,
       completionPercent,
+      interlocutor: {
+        name: request.invited_by_name || 'Équipe Achats TUI',
+        email: request.invited_by_email || '',
+      },
     },
     profile: request.profile,
     documents: request.documents,
+    consistency,
   });
 });
 
@@ -392,6 +401,17 @@ router.post(
       userAgent: req.get('user-agent'),
     });
 
+    // Déclenchement asynchrone de l'analyse documentaire (Pillar D)
+    analyzeDocumentAsync(docId, targetPath, docType, detected.mime);
+
+    // Émission temps réel (Pillar A)
+    emitToRooms([`project:${request.project_id}`, 'role:agent', 'role:manager'], 'request:updated', {
+      action: 'DOCUMENT_UPLOADED',
+      entityType: 'document',
+      requestId: request.id,
+      docId,
+    });
+
     return res.status(201).json({
       message: 'Document téléversé avec succès.',
       document: {
@@ -553,17 +573,38 @@ router.post('/request/submit', async (req, res) => {
     });
   }
 
+  // Contrôle de cohérence automatique entre formulaire et pièces déposées (Pillar D)
+  const consistency = evaluateConsistency(profile, documents);
+  if (!consistency.canSubmit) {
+    return res.status(400).json({
+      error: {
+        code: 'CONSISTENCY_ERROR',
+        message: consistency.blockingErrors.join(' '),
+        details: consistency.checks,
+      },
+    });
+  }
+
   // Validation et transition d'état
   await pool.query(
     `UPDATE vendorrequest SET
       status = 'PENDING',
       current_step = 4,
+      version = version + 1,
       submitted_at = NOW(),
       last_status_change_at = NOW(),
       updated_at = NOW()
      WHERE id = ?`,
     [request.id]
   );
+
+  emitToRooms([`project:${request.project_id}`, 'role:agent', 'role:manager'], 'request:submitted', {
+    action: 'REQUEST_SUBMITTED',
+    entityType: 'request',
+    requestId: request.id,
+    projectId: request.project_id,
+    version: (request.version || 0) + 1,
+  });
 
   await createAuditLog({
     action: 'VENDOR_REQUEST_SUBMITTED',

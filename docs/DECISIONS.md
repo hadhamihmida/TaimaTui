@@ -77,7 +77,72 @@ La mission consiste à livrer les modules **M2 (Portail Fournisseur)** et **M3 (
 
 ---
 
-## 4. Stratégie de Test et Qualité
-- **Tests unitaires (Vitest)** : Couverture exhaustive des validateurs (IBAN, BIC, TVA, mots de passe), des jetons (hachage, expiration) et des transitions d'états.
-- **Tests d'intégration API (Supertest)** : Scénarios complets sur chaque endpoint avec assertions de sécurité (tentative d'accès transverse, réutilisation de jeton, fichier corrompu ou falsifié, protection CSRF/cookie).
-- **Tests E2E (Playwright)** : Parcours complet utilisateur de bout en bout (Inscription Demandeur -> Validation Admin -> Invitation Fournisseur -> Acceptation -> Saisie profil -> Upload pièces justificatives -> Soumission -> Contrôle dans l'espace Demandeur).
+---
+
+## 5. Décisions d'Architecture — Temps Réel, Visibilité Projet, Commentaires et OCR (Piliers A, B, C, D)
+
+### 5.1 Pilier A : Temps Réel (Socket.IO & Synchronisation Multi-onglets)
+- **Protocole & Architecture** : Utilisation de `Socket.IO` (serveur et client) avec transport WebSocket prioritaire et fallback polling. Proxy Vite configuré sur `/socket.io` avec activation du support websocket (`ws: true`).
+- **Authentification & Gestion des Salons** :
+  - Le serveur valide le jeton JWT lors de la poignée de main (`handshake.auth.token` ou en-têtes HTTP). Tout jeton absent, expiré ou invalide rejette immédiatement la connexion (`401 / connect_error`).
+  - **Attribution des salons par le serveur uniquement** : Le client ne choisit jamais ses salons. Le serveur associe chaque connexion aux salles `user:<id>`, `role:<role>` et `project:<id>` d'après les droits vérifiés en base.
+- **Règle stricte de non-divulgation dans les payloads** :
+  - Les événements diffusés ne comportent **que des identifiants et métadonnées techniques** : `action`, `entityType`, `requestId`, `projectId`, `version`, `commentId`, `timestamp`.
+  - **Aucun IBAN, aucun commentaire interne ni aucun niveau de risque n'est jamais véhiculé dans un événement temps réel.** Le client procède ensuite à un rechargement ciblé par les API REST déjà sécurisées et autorisées.
+- **Résilience & Fallbacks** :
+  - En cas de coupure de connexion socket : rafraîchissement automatique programmé toutes les 30 secondes (`taima:fallback_refresh`).
+  - Rechargement immédiat lors du retour sur l'onglet actif (`visibilitychange` et `window.focus`).
+- **Non-écrasement des saisies en cours (Fournisseur)** :
+  - Si un événement temps réel de mise à jour arrive alors que le formulaire du fournisseur comporte des modifications non sauvegardées (`isDirty`), un bandeau non destructif s'affiche : *« Ce dossier a été mis à jour par l'équipe TUI »* avec deux choix : `[Recharger]` ou `[Garder mes modifications]`.
+- **Indicateur « En direct »** :
+  - Présent dans la barre de navigation : pastille verte pulsante quand la connexion est active, orangée en cas de reconnexion.
+- **Synchronisation multi-onglets & Révocation instantanée** :
+  - Déconnexion synchronisée sur tous les onglets du navigateur via `BroadcastChannel('taima_sync_channel')` et événement `storage` sur `taima_logout_sync`.
+  - Si l'administrateur désactive un compte ou révoque ses droits, l'événement `auth:revoked` déconnecte immédiatement l'utilisateur sur tous ses onglets et révoque ses jetons en base.
+
+### 5.2 Pilier B : Visibilité par Projet et « Invité par »
+- **Élargissement du périmètre Demandeur** :
+  - Un Demandeur a visibilité sur tous les dossiers et fournisseurs rattachés aux projets de son périmètre (`projectScope`), quel que soit le collègue Demandeur ayant émis l'invitation initiale.
+  - La gestion des invitations (réexpédition, révocation) reste strictement réservée au Demandeur ayant créé l'invitation.
+  - Tout accès hors de son périmètre projet renvoie une réponse HTTP `404 Not Found` avec trace d'audit d'accès non autorisé.
+  - Les demandeurs ne voient jamais le risque, les commentaires internes ni l'IBAN complet (masquage systématique `FR76 **** **** 0189`).
+- **Attribution & Traçabilité « Invité par »** :
+  - Colonne « Invité par » avec badge « Moi » dans le tableau du Demandeur lorsque le dossier émane de ses propres invitations, ou nom du collègue.
+  - Filtre à trois niveaux : `Moi` / `Tous les demandeurs` / `[Collègue X]`.
+  - Encadré proéminent « Votre interlocuteur TUI » dans l'espace Fournisseur indiquant le demandeur référent.
+  - Information identique disponible pour l'Agent et le Manager.
+- **Migration & Rétro-compatibilité** :
+  - Colonnes `invited_by_user_id` et `invitation_id` ajoutées sur `vendorrequest`.
+  - Colonnes `invited_by_user_id` et `project_id` ajoutées sur `vendor`.
+  - Rétro-remplissage automatique des données existantes depuis la table `vendor_invitations`.
+
+### 5.3 Pilier C : Commentaires et Notes Internes
+- **Table `request_comments`** :
+  - Champs : `id`, `vendor_request_id`, `author_id`, `author_role`, `content`, `visibility`, `parent_id`, `created_at`.
+  - Visibilités : `EXTERNAL` (échanges visibles par le fournisseur, le demandeur, l'agent et le manager) et `INTERNAL` (notes confidentielles réservées à l'Agent, au Manager et à l'Admin).
+- **Règles d'habilitation et sécurité** :
+  - Le Fournisseur peut publier des commentaires `EXTERNAL` tant que son dossier n'est pas clôturé (`APPROVED` ou `REJECTED`).
+  - Le Demandeur a accès en lecture aux échanges `EXTERNAL` des dossiers de ses projets.
+  - L'Agent et le Manager peuvent publier en `EXTERNAL` ou en note `INTERNAL`.
+  - **Le serveur impose la visibilité** : Toute tentative de soumission d'une note `INTERNAL` par un Fournisseur ou Demandeur est convertie côté serveur ou rejetée.
+  - Texte brut systématiquement échappé contre les attaques XSS. Limitation de débit à 40 messages par tranche de 5 minutes.
+  - Journalisation d'audit sans recopier le texte intégral afin de préserver la confidentialité.
+  - Panneau unifié « Échanges » avec fil de discussion, réponses imbriquées et compteur de nouveaux messages en direct.
+
+### 5.4 Pilier D : Cohérence Données Saisies / Fichiers & Reconnaissance OCR
+- **Extraction Documentaire Asynchrone** :
+  - Exécutée en tâche de fond après chaque dépôt de pièce ou mise à jour de profil sans bloquer la requête utilisateur.
+  - Extraction de flux texte pour les PDF via `pdf-parse`.
+  - Reconnaissance optique de caractères (OCR) via `tesseract.js` (modèles bilingues `fra+eng`) pour les images ou documents PDF scannés.
+  - Détection par expressions régulières et règles métier : IBAN avec contrôle Modulo 97 (RFC 7064), code BIC, numéro de TVA intracommunautaire, numéro d'immatriculation (SIRET/SIREN), titulaire du compte.
+- **Règles de Concordance & Blocage** :
+  - **IBAN formulaire ≠ IBAN extrait du RIB** : Statut `ERROR` (Bloquant). La soumission du dossier est verrouillée jusqu'à correction. Alerte forte (+40) ajoutée au score de risque de l'Agent.
+  - **Code BIC et pays de l'IBAN incohérents** : Statut `ERROR` (Bloquant).
+  - **Écart sur TVA, raison sociale ou titulaire de compte** : Statut `WARNING` (Non bloquant).
+  - **Document scanné illisible par OCR** : Statut `UNVERIFIABLE` (Non bloquant). Ne génère jamais de faux « OK » et signale explicitement à l'Agent qu'un contrôle visuel manuel est nécessaire.
+- **Mention Légale et Transparence** :
+  - Mention explicite affichée sur toutes les interfaces : *« Extraction par règles et reconnaissance de texte (pas d'IA) »*.
+  - Aucun masquage ni stockage en clair des IBAN dans les logs d'audit.
+- **Vérification d'intégrité avant Approbation Manager** :
+  - Le Manager ne peut approuver définitivement le dossier que si le profil n'a pas été modifié postérieurement à la validation de premier niveau de l'Agent Master Data. En cas de modification postérieure, le dossier requiert un nouvel examen Agent (code `409 PROFILE_MODIFIED_SINCE_VERIFICATION`).
+

@@ -386,9 +386,11 @@ export async function listInvitations({ invitedBy = null, projectId = null, stat
 // ==========================================
 export async function getVendorRequestByVendorUserId(userId, runner = pool) {
   const [rows] = await runner.query(
-    `SELECT vr.*, p.name as project_name, p.code as project_code
+    `SELECT vr.*, p.name as project_name, p.code as project_code,
+            inv_u.full_name as invited_by_name, inv_u.email as invited_by_email
      FROM vendorrequest vr
      JOIN projects p ON vr.project_id = p.id
+     LEFT JOIN users inv_u ON vr.invited_by_user_id = inv_u.id
      WHERE vr.vendor_user_id = ? LIMIT 1`,
     [userId]
   );
@@ -401,10 +403,13 @@ export async function getVendorRequestByVendorUserId(userId, runner = pool) {
 
 export async function getVendorRequestById(id, runner = pool) {
   const [rows] = await runner.query(
-    `SELECT vr.*, p.name as project_name, p.code as project_code, u.email as vendor_email, u.full_name as vendor_name
+    `SELECT vr.*, p.name as project_name, p.code as project_code,
+            u.email as vendor_email, u.full_name as vendor_name,
+            inv_u.full_name as invited_by_name, inv_u.email as invited_by_email
      FROM vendorrequest vr
      JOIN projects p ON vr.project_id = p.id
      JOIN users u ON vr.vendor_user_id = u.id
+     LEFT JOIN users inv_u ON vr.invited_by_user_id = inv_u.id
      WHERE vr.id = ? LIMIT 1`,
     [id]
   );
