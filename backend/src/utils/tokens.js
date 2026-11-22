@@ -24,6 +24,17 @@ export function hashToken(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
 
+export function getTokenDetails(token) {
+  if (!token) return { exp: null, expiresIn: null };
+  const decoded = jwt.decode(token);
+  if (!decoded || !decoded.exp) return { exp: null, expiresIn: null };
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    exp: decoded.exp,
+    expiresIn: Math.max(0, decoded.exp - nowSec),
+  };
+}
+
 export function generateInvitationToken() {
   return crypto.randomBytes(32).toString('base64url');
 }

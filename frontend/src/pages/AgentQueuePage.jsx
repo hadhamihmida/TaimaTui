@@ -6,6 +6,7 @@ import { Skeleton } from '../components/Skeleton.jsx';
 import { EmptyState } from '../components/EmptyState.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
+import { getAccessToken } from '../services/api.js';
 
 export function AgentQueuePage() {
   const navigate = useNavigate();
@@ -59,7 +60,7 @@ export function AgentQueuePage() {
       const res = await fetch('/api/v1/agent/dashboard', {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
       });
       if (res.ok) {
@@ -89,7 +90,7 @@ export function AgentQueuePage() {
       const res = await fetch(`/api/v1/agent/queue?${query}`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
       });
 

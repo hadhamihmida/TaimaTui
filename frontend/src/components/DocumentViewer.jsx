@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { getAccessToken } from '../services/api.js';
 
 const DOC_TYPE_LABELS = {
   RIB: 'RIB / Relevé bancaire',
@@ -39,7 +40,7 @@ export function DocumentViewer({ documents = [], requestId, apiBase = '/api/v1/a
     setLoading(true);
     setError(null);
 
-    const token = localStorage.getItem('token') || '';
+    const token = getAccessToken() || '';
     const fileUrl = `${apiBase}/requests/${requestId}/documents/${activeDoc.id}/file`;
 
     fetch(fileUrl, {

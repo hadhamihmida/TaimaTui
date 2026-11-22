@@ -146,3 +146,53 @@ La mission consiste à livrer les modules **M2 (Portail Fournisseur)** et **M3 (
 - **Vérification d'intégrité avant Approbation Manager** :
   - Le Manager ne peut approuver définitivement le dossier que si le profil n'a pas été modifié postérieurement à la validation de premier niveau de l'Agent Master Data. En cas de modification postérieure, le dossier requiert un nouvel examen Agent (code `409 PROFILE_MODIFIED_SINCE_VERIFICATION`).
 
+---
+
+## 6. Refresh Automatique & Silencieux du Token et Isolation Multi-Fenêtres
+
+### 6.1 Refresh Proactif (Principal)
+- **Minuteur adaptatif (`setTimeout`)** :
+  - Dès la connexion réussie (`/login` ou acceptation d'onboarding) et après chaque rafraîchissement réussi (`/refresh`), la date d'expiration du jeton d'accès (`exp` du JWT ou `expiresIn`) est lue.
+  - Pour un token classique (> 90 secondes, ex: 15 minutes), le rafraîchissement est programmé environ 60 secondes avant l'expiration.
+  - Pour un token court (ex: 30 secondes en configuration de test), le minuteur se déclenche à ~67% de la durée de vie (soit ~20 secondes après le login).
+  - Le minuteur est automatiquement annulé (`clearTimeout`) lors de la déconnexion locale ou au démontage des composants.
+- **Retour sur onglet (`visibilitychange` et `focus`)** :
+  - Les navigateurs ralentissant ou suspendant les `setTimeout` dans les onglets en arrière-plan, chaque retour de focus vérifie le temps restant.
+  - Si le token expire dans moins de 2 minutes (120s) ou est déjà expiré, un rafraîchissement silencieux immédiat est déclenché.
+
+### 6.2 Refresh Réactif (Secours) & Promesse Partagée
+- **Intercepteur HTTP 401** :
+  - En cas de 401 sur toute requête applicative (hors `/auth/login`, `/auth/refresh`, `/auth/logout`), un rafraîchissement silencieux est déclenché et la requête originale est rejouée une unique fois (`_retry = true`).
+- **Promesse partagée (`refreshPromise`)** :
+  - Toutes les requêtes concurrentes d'un même onglet attendent la même promesse de rafraîchissement au lieu de lancer des requêtes `/refresh` parallèles.
+
+### 6.3 Protection Anti-Boucle et Résilience
+- **Échec 401/403** :
+  - Si le refresh échoue avec 401 ou 403 (session expirée ou révoquée), la session est nettoyée **localement** (`sessionStorage`) et redirigée vers `/login` une seule fois via un garde `isLoggingOut`.
+  - **Aucun appel à `/auth/logout` n'est déclenché**, évitant définitivement la boucle infernale 401 -> refresh -> logout -> 401.
+- **Échec 429 ou Réseau** :
+  - En cas d'erreur de débit (HTTP 429) ou de déconnexion réseau, l'application ne déconnecte pas l'utilisateur.
+  - Elle applique un backoff exponentiel (2s, 4s, 8s...) limité à 3 tentatives, puis signale un avertissement « Connexion instable » sans boucler.
+- **Isolation des routes auth** :
+  - Aucun refresh n'est jamais déclenché par un échec sur les endpoints `/auth/*`.
+
+### 6.4 Isolation Multi-Fenêtres & Multi-Acteurs
+- **Stockage exclusif en `sessionStorage`** :
+  - L'access token, le refresh token, le profil utilisateur et l'expiration sont stockés dans le `sessionStorage` de l'onglet, garantissant une étanchéité totale entre onglets.
+  - Suppression de la synchronisation de déconnexion entre onglets (`BroadcastChannel`, `storage`) : chaque onglet (Admin, Agent, Manager, Demandeur, Fournisseur) gère sa propre session sans déconnecter les autres.
+- **Transmission du Refresh Token dans le corps HTTP (`body.refreshToken`)** :
+  - Les cookies HTTP partagés écrasaient la session entre différents acteurs sur le même navigateur. Le backend accepte désormais le `refreshToken` directement dans le corps JSON de `/auth/refresh` et `/auth/logout` (avec fallback cookie pour rétrocompatibilité).
+  - La rotation des refresh tokens est liée à chaque token individuel dans `refresh_tokens`, permettant à plusieurs acteurs de travailler simultanément sans invalidation mutuelle.
+
+### 6.5 Backend & Rate Limiting Différencié
+- **Durée des tokens** : Access token court (15m configurable via `JWT_ACCESS_TTL`), refresh token glissant de 7 jours (renouvelé à chaque refresh).
+- **Endpoint `/auth/logout` idempotent** : Renvoie systématiquement HTTP 200 `{ success: true }`, même si le token est absent, déjà révoqué ou expiré.
+- **Rate limiting granulaire** :
+  - `/auth/login` : Limiteur strict (20 tentatives / 15 min par IP) contre les attaques par force brute.
+  - `/auth/refresh` : Limiteur très souple (1000 requêtes / 15 min) évitant tout faux positif HTTP 429 lors de refreshs réguliers ou multi-onglets.
+  - `/auth/logout` : Limiteur souple (500 requêtes / 15 min).
+
+### 6.6 Synchronisation WebSocket & Notifications
+- Dès qu'un rafraîchissement silencieux réussit, l'événement global `taima:token_refreshed` met à jour le token de la connexion Socket.IO (`socket.auth.token`) et reconnecte la socket si nécessaire.
+- Le polling de notifications (`NotificationBell`) et la connexion WebSocket ne démarrent que si l'utilisateur est authentifié avec un token actif, avec nettoyage propre des timers au démontage.
+

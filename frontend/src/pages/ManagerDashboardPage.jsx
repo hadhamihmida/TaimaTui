@@ -4,6 +4,7 @@ import { KpiCard } from '../components/KpiCard.jsx';
 import { RiskBadge } from '../components/RiskBadge.jsx';
 import { Skeleton } from '../components/Skeleton.jsx';
 import { useTranslation } from '../i18n/LanguageContext.jsx';
+import { getAccessToken } from '../services/api.js';
 
 export function ManagerDashboardPage() {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export function ManagerDashboardPage() {
       const res = await fetch(`/api/v1/manager/dashboard?${params.toString()}`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
       });
 
@@ -57,7 +58,7 @@ export function ManagerDashboardPage() {
       const res = await fetch(`/api/v1/manager/requests?${params.toString()}`, {
         credentials: 'include',
         headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
       });
 

@@ -12,38 +12,30 @@ export function SocketProvider({ children }) {
   const socketRef = useRef(null);
   const listenersRef = useRef(new Map());
 
-  // Gestion de la déconnexion synchronisée multi-onglets
+  // Mise à jour propre du token Socket.IO après chaque refresh silencieux
   useEffect(() => {
-    let broadcastChannel = null;
-    try {
-      if (typeof window !== 'undefined' && window.BroadcastChannel) {
-        broadcastChannel = new BroadcastChannel('taima_sync_channel');
-        broadcastChannel.onmessage = (event) => {
-          if (event.data?.type === 'LOGOUT') {
-            logout();
-          }
-        };
-      }
-    } catch (_err) {
-      // Ignorer si indisponible
-    }
-
-    const handleStorage = (e) => {
-      if (e.key === 'taima_logout_sync' && e.newValue) {
-        logout();
+    const handleTokenRefreshed = (e) => {
+      const newToken = e.detail?.accessToken;
+      if (socketRef.current && newToken) {
+        socketRef.current.auth = { token: newToken };
+        // Si le socket avait été déconnecté (ex: token expiré), reconnexion avec le nouveau token
+        if (!socketRef.current.connected) {
+          socketRef.current.connect();
+        }
       }
     };
-    window.addEventListener('storage', handleStorage);
 
+    window.addEventListener('taima:token_refreshed', handleTokenRefreshed);
     return () => {
-      if (broadcastChannel) broadcastChannel.close();
-      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('taima:token_refreshed', handleTokenRefreshed);
     };
-  }, [logout]);
+  }, []);
 
   // Initialisation et gestion de la connexion Socket.IO
+  // Démarre uniquement si l'utilisateur est authentifié avec cleanup propre
   useEffect(() => {
-    if (!user) {
+    const token = getAccessToken();
+    if (!user || !token) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -52,7 +44,6 @@ export function SocketProvider({ children }) {
       return;
     }
 
-    const token = getAccessToken();
     const socket = io({
       path: '/socket.io',
       transports: ['websocket', 'polling'],
@@ -77,23 +68,17 @@ export function SocketProvider({ children }) {
       setIsConnected(false);
     });
 
-    // Événements d'administration / sécurité
-    socket.on('auth:revoked', (_payload) => {
-      // Compte désactivé ou session révoquée immédiatement
-      try {
-        if (typeof window !== 'undefined' && window.BroadcastChannel) {
-          const bc = new BroadcastChannel('taima_sync_channel');
-          bc.postMessage({ type: 'LOGOUT' });
-          bc.close();
-        }
-        localStorage.setItem('taima_logout_sync', Date.now().toString());
-      } catch (_e) {}
-      logout();
+    // Événements d'administration / sécurité : déconnexion de CET onglet sans broadcast multi-onglets
+    socket.on('auth:revoked', (payload) => {
+      if (!payload?.userId || payload.userId === user?.id) {
+        logout();
+      }
     });
 
-    socket.on('auth:updated', async (_payload) => {
-      // Rôle ou périmètre mis à jour en direct par l'administrateur
-      await refreshMe();
+    socket.on('auth:updated', async (payload) => {
+      if (!payload?.userId || payload.userId === user?.id) {
+        await refreshMe();
+      }
     });
 
     // Interception générique des événements applicatifs temps réel
@@ -129,7 +114,9 @@ export function SocketProvider({ children }) {
         }
 
         // Émettre un événement DOM global pour les composants découplés
-        window.dispatchEvent(new CustomEvent('taima:realtime', { detail: eventObj }));
+        if (typeof window !== 'undefined' && window.CustomEvent) {
+          window.dispatchEvent(new window.CustomEvent('taima:realtime', { detail: eventObj }));
+        }
       });
     });
 
@@ -145,7 +132,9 @@ export function SocketProvider({ children }) {
     if (!user || isConnected) return;
 
     const interval = setInterval(() => {
-      window.dispatchEvent(new CustomEvent('taima:fallback_refresh', { detail: { reason: 'disconnected_poll' } }));
+      if (typeof window !== 'undefined' && window.CustomEvent) {
+        window.dispatchEvent(new window.CustomEvent('taima:fallback_refresh', { detail: { reason: 'disconnected_poll' } }));
+      }
     }, 30000);
 
     return () => clearInterval(interval);
@@ -156,13 +145,15 @@ export function SocketProvider({ children }) {
     if (!user) return;
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        window.dispatchEvent(new CustomEvent('taima:tab_focus_refresh', { detail: { reason: 'tab_visible' } }));
+      if (document.visibilityState === 'visible' && typeof window !== 'undefined' && window.CustomEvent) {
+        window.dispatchEvent(new window.CustomEvent('taima:tab_focus_refresh', { detail: { reason: 'tab_visible' } }));
       }
     };
 
     const handleFocus = () => {
-      window.dispatchEvent(new CustomEvent('taima:tab_focus_refresh', { detail: { reason: 'window_focus' } }));
+      if (typeof window !== 'undefined' && window.CustomEvent) {
+        window.dispatchEvent(new window.CustomEvent('taima:tab_focus_refresh', { detail: { reason: 'window_focus' } }));
+      }
     };
 
     document.addEventListener('visibilitychange', handleVisibility);

@@ -37,7 +37,7 @@ export function ManagerDecisionPage() {
     setError(null);
     setConflictError(null);
     try {
-      const token = getAccessToken() || localStorage.getItem('token');
+      const token = getAccessToken() || '';
       const authHeader = token ? `Bearer ${token}` : '';
 
       const res = await fetch(`/api/v1/manager/requests/${id}`, {
@@ -109,7 +109,7 @@ export function ManagerDecisionPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -154,7 +154,7 @@ export function ManagerDecisionPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -193,7 +193,7 @@ export function ManagerDecisionPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+          Authorization: getAccessToken() ? `Bearer ${getAccessToken()}` : '',
         },
         credentials: 'include',
         body: JSON.stringify({ version: data?.request?.version }),

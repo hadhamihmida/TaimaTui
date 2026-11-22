@@ -18,6 +18,7 @@ import {
   createRefreshToken,
   generateInvitationToken,
   hashToken,
+  getTokenDetails,
 } from '../utils/tokens.js';
 import { isStrongPassword } from '../utils/validators.js';
 import { sendVendorInvitationEmail } from '../services/mailer.js';
@@ -245,6 +246,8 @@ router.post('/accept', async (req, res) => {
       maxAge: (config.jwt.refreshTtlDays || 7) * 24 * 60 * 60 * 1000,
     });
 
+    const { exp, expiresIn } = getTokenDetails(accessToken);
+
     emitToRooms(
       [`project:${result.request.projectId}`, 'role:agent', 'role:manager', 'role:requester'],
       'invitation:accepted',
@@ -258,6 +261,9 @@ router.post('/accept', async (req, res) => {
 
     return res.status(201).json({
       accessToken,
+      refreshToken,
+      expiresIn,
+      exp,
       user: result.user,
       request: result.request,
       message: 'Compte Fournisseur créé et initialisé avec succès.',

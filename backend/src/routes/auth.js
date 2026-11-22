@@ -19,27 +19,56 @@ import {
   findPasswordResetToken,
   markPasswordResetUsed,
 } from '../db/mysql.js';
-import { createAccessToken, createRefreshToken, hashToken } from '../utils/tokens.js';
+import { createAccessToken, createRefreshToken, hashToken, getTokenDetails } from '../utils/tokens.js';
 import { isStrongPassword, validateEmail } from '../utils/validators.js';
 import { authenticate } from '../middleware/auth.js';
 import { sendPasswordResetEmail } from '../services/mailer.js';
 
 const router = express.Router();
 
-const authRateLimiter = rateLimit({
+// Rate limiter STRICT pour /login (protection contre les attaques par force brute)
+const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 60,
+  max: 20, // 20 tentatives / 15 min par IP
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     error: {
       code: 'TOO_MANY_REQUESTS',
-      message: 'Trop de tentatives, veuillez patienter avant de réessayer.',
+      message: 'Trop de tentatives de connexion, veuillez patienter avant de réessayer.',
     },
   },
 });
 
-router.use(authRateLimiter);
+// Rate limiter SOUPLE pour /refresh (autorise les rafraîchissements automatiques réguliers et multi-onglets)
+const refreshRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000, // 1000 requêtes / 15 min
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Trop de requêtes de rafraîchissement.',
+    },
+  },
+});
+
+// Rate limiter SOUPLE pour /logout
+const logoutRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 500,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Rate limiter général pour register, forgot-password, reset-password
+const generalAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Le nom complet doit comporter au moins 2 caractères.'),
@@ -80,13 +109,14 @@ async function issueTokens(res, user, req) {
     maxAge: (config.jwt.refreshTtlDays || 7) * 24 * 60 * 60 * 1000,
   });
 
-  return { accessToken, refreshToken };
+  const { exp, expiresIn } = getTokenDetails(accessToken);
+  return { accessToken, refreshToken, expiresIn, exp };
 }
 
 // -----------------------------------------------------------
 // POST /api/v1/auth/register (Requester)
 // -----------------------------------------------------------
-router.post('/register', async (req, res) => {
+router.post('/register', generalAuthLimiter, async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -161,7 +191,7 @@ router.post('/register', async (req, res) => {
 // -----------------------------------------------------------
 // POST /api/v1/auth/login
 // -----------------------------------------------------------
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -248,7 +278,7 @@ router.post('/login', async (req, res) => {
   });
 
   const updatedUser = await findUserById(user.id);
-  const { accessToken } = await issueTokens(res, updatedUser, req);
+  const { accessToken, refreshToken, expiresIn, exp } = await issueTokens(res, updatedUser, req);
 
   await createAuditLog({
     action: 'LOGIN_SUCCESS',
@@ -260,15 +290,20 @@ router.post('/login', async (req, res) => {
 
   return res.json({
     accessToken,
+    refreshToken,
+    expiresIn,
+    exp,
     user: getUserPublicProfile(updatedUser),
   });
 });
 
 // -----------------------------------------------------------
-// POST /api/v1/auth/refresh (Rotation)
+// POST /api/v1/auth/refresh (Rotation & multi-onglets isolés)
 // -----------------------------------------------------------
-router.post('/refresh', async (req, res) => {
-  const rawRefreshToken = req.cookies.refresh_token;
+router.post('/refresh', refreshRateLimiter, async (req, res) => {
+  // Préférer le refresh token transmis dans le corps de requête (sessionStorage par onglet)
+  // Fallback sur le cookie HTTP-only pour rétrocompatibilité
+  const rawRefreshToken = req.body?.refreshToken || req.cookies?.refresh_token;
   if (!rawRefreshToken) {
     return res.status(401).json({
       error: { code: 'INVALID_TOKEN', message: 'Session expirée ou absente.' },
@@ -293,7 +328,7 @@ router.post('/refresh', async (req, res) => {
     });
   }
 
-  // Révocation de l'ancien jeton (rotation)
+  // Révocation de l'ancien jeton de cette session (rotation) et création d'un nouveau
   const newRefreshToken = createRefreshToken(user);
   const newTokenHash = hashToken(newRefreshToken);
   const newExpiresAt = new Date(Date.now() + (config.jwt.refreshTtlDays || 7) * 24 * 60 * 60 * 1000);
@@ -318,25 +353,33 @@ router.post('/refresh', async (req, res) => {
   });
 
   const accessToken = createAccessToken(user);
+  const { exp, expiresIn } = getTokenDetails(accessToken);
 
   return res.json({
     accessToken,
+    refreshToken: newRefreshToken,
+    expiresIn,
+    exp,
     user: getUserPublicProfile(user),
   });
 });
 
 // -----------------------------------------------------------
-// POST /api/v1/auth/logout
+// POST /api/v1/auth/logout (Idempotent 200)
 // -----------------------------------------------------------
-router.post('/logout', async (req, res) => {
-  const rawRefreshToken = req.cookies.refresh_token;
-  if (rawRefreshToken) {
-    const tokenHash = hashToken(rawRefreshToken);
-    await revokeRefreshToken(tokenHash);
+router.post('/logout', logoutRateLimiter, async (req, res) => {
+  try {
+    const rawRefreshToken = req.body?.refreshToken || req.cookies?.refresh_token;
+    if (rawRefreshToken) {
+      const tokenHash = hashToken(rawRefreshToken);
+      await revokeRefreshToken(tokenHash);
+    }
+  } catch (_err) {
+    // Idempotent: 200 même si déjà révoqué ou en cas d'erreur
   }
 
   res.clearCookie('refresh_token');
-  return res.json({ success: true, message: 'Déconnexion réussie.' });
+  return res.status(200).json({ success: true, message: 'Déconnexion réussie.' });
 });
 
 // -----------------------------------------------------------
@@ -349,7 +392,7 @@ router.get('/me', authenticate, async (req, res) => {
 // -----------------------------------------------------------
 // POST /api/v1/auth/forgot-password
 // -----------------------------------------------------------
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', generalAuthLimiter, async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   if (!validateEmail(email)) {
     return res.status(400).json({
@@ -402,7 +445,7 @@ router.post('/forgot-password', async (req, res) => {
 // -----------------------------------------------------------
 // POST /api/v1/auth/reset-password
 // -----------------------------------------------------------
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', generalAuthLimiter, async (req, res) => {
   const parsed = resetPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({

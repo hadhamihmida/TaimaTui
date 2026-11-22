@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { apiRequest, getStoredAccessToken } from '../services/api.js';
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -9,27 +10,26 @@ export function NotificationBell() {
   const menuRef = useRef(null);
 
   const fetchNotifications = async () => {
-    if (!user) return;
+    if (!user || !getStoredAccessToken()) return;
     try {
-      const res = await fetch('/api/v1/notifications?limit=10', {
-        credentials: 'include',
-        headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unreadCount || 0);
-      }
+      const data = await apiRequest('/notifications?limit=10');
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unreadCount || 0);
     } catch (_err) {
-      // Ignore background notification fetch errors
+      // Ignorer les erreurs de polling silencieux en arrière-plan
     }
   };
 
+  // Ne démarrer le polling que si l'utilisateur est authentifié avec token valide
   useEffect(() => {
+    if (!user || !getStoredAccessToken()) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // 30s polling
+    const interval = setInterval(fetchNotifications, 30000); // Polling toutes les 30s
     return () => clearInterval(interval);
   }, [user]);
 
@@ -46,13 +46,7 @@ export function NotificationBell() {
 
   const handleMarkAsRead = async (id) => {
     try {
-      await fetch(`/api/v1/notifications/${id}/read`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
-        },
-      });
+      await apiRequest(`/notifications/${id}/read`, { method: 'POST' });
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n))
       );
@@ -64,13 +58,7 @@ export function NotificationBell() {
 
   const handleMarkAllRead = async () => {
     try {
-      await fetch('/api/v1/notifications/read-all', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
-        },
-      });
+      await apiRequest('/notifications/read-all', { method: 'POST' });
       setNotifications((prev) =>
         prev.map((n) => ({ ...n, read_at: new Date().toISOString() }))
       );
@@ -103,13 +91,13 @@ export function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="notification-dropdown" role="dialog" aria-label="Notifications">
-          <div className="notification-dropdown-header">
+        <div className="notification-dropdown shadow-lg">
+          <div className="notification-dropdown-header flex justify-between items-center">
             <span className="font-semibold text-sm">Notifications</span>
             {unreadCount > 0 && (
               <button
                 type="button"
-                className="btn-text-link text-xs"
+                className="text-xs text-primary hover:underline"
                 onClick={handleMarkAllRead}
               >
                 Tout marquer comme lu
@@ -117,31 +105,33 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="notification-dropdown-list">
+          <div className="notification-dropdown-body">
             {notifications.length === 0 ? (
-              <div className="notification-empty text-muted text-sm text-center py-4">
+              <div className="notification-empty text-center py-6 text-muted text-sm">
                 Aucune notification pour le moment.
               </div>
             ) : (
-              notifications.map((n) => {
-                const isUnread = !n.read_at;
-                return (
-                  <div
-                    key={n.id}
-                    className={`notification-item ${isUnread ? 'unread' : ''}`}
-                    onClick={() => isUnread && handleMarkAsRead(n.id)}
-                  >
-                    <div className="notification-item-content">
-                      <p className="notification-title font-semibold text-sm">{n.title}</p>
-                      <p className="notification-body text-xs text-muted">{n.body}</p>
-                      <span className="notification-time text-xs text-muted">
-                        {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                    {isUnread && <span className="notification-unread-dot" aria-label="Non lu" />}
+              notifications.map((item) => (
+                <div
+                  key={item.id}
+                  className={`notification-item ${!item.read_at ? 'unread' : ''}`}
+                  onClick={() => !item.read_at && handleMarkAsRead(item.id)}
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <span className="notification-title font-medium text-sm">{item.title}</span>
+                    {!item.read_at && <span className="notification-dot" />}
                   </div>
-                );
-              })
+                  <p className="notification-message text-xs text-muted mt-1">{item.message}</p>
+                  <span className="notification-time text-xs text-muted">
+                    {new Date(item.created_at).toLocaleDateString('fr-FR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      day: '2-digit',
+                      month: '2-digit',
+                    })}
+                  </span>
+                </div>
+              ))
             )}
           </div>
         </div>

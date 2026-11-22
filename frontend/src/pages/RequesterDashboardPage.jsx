@@ -100,7 +100,9 @@ export function RequesterDashboardPage() {
     try {
       const res = await apiRequest('/requester/colleagues');
       setColleagues(res.colleagues || []);
-    } catch (_err) {}
+    } catch (_err) {
+      // Ignorer
+    }
   };
 
   useEffect(() => {

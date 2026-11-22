@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { apiRequest, setAccessToken } from '../services/api.js';
+import { apiRequest, saveSession } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Input } from '../components/Input.jsx';
 import { Button } from '../components/Button.jsx';
@@ -10,7 +10,7 @@ export function OnboardingAcceptPage() {
   const [searchParams] = useSearchParams();
   const tokenParam = searchParams.get('token');
   const navigate = useNavigate();
-  const { setUser } = useAuth();
+  const { setUser, scheduleProactiveTimer } = useAuth();
 
   const token = tokenParam || '';
   const [checking, setChecking] = useState(true);
@@ -79,9 +79,18 @@ export function OnboardingAcceptPage() {
         },
       });
 
-      // Session ouverte directement
-      setAccessToken(data.accessToken);
+      // Session ouverte directement et isolée dans sessionStorage
+      saveSession({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        user: data.user,
+        exp: data.exp,
+        expiresIn: data.expiresIn,
+      });
       setUser(data.user);
+      if (scheduleProactiveTimer) {
+        scheduleProactiveTimer(data.exp, data.expiresIn);
+      }
       navigate('/vendor', { replace: true });
     } catch (err) {
       setError(err.message || 'Impossible d\'accepter l\'invitation.');
