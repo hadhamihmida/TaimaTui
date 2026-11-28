@@ -37,6 +37,7 @@ const createCommentSchema = z.object({
     .max(2000, 'Le message ne peut pas dépasser 2000 caractères.'),
   visibility: z.enum(['EXTERNAL', 'INTERNAL']).optional().default('EXTERNAL'),
   parentId: z.string().nullable().optional(),
+  documentId: z.string().nullable().optional(),
 });
 
 // -----------------------------------------------------------
@@ -73,7 +74,7 @@ router.get('/requests/:requestId', authenticate, async (req, res) => {
   // Filtrage de la visibilité imposé par le serveur
   let querySql = `
     SELECT c.id, c.vendor_request_id, c.author_id, c.author_role, c.content,
-           c.visibility, c.parent_id, c.created_at,
+           c.visibility, c.parent_id, c.document_id, c.created_at,
            u.full_name as author_name, u.email as author_email
     FROM request_comments c
     JOIN users u ON c.author_id = u.id
@@ -107,6 +108,8 @@ router.get('/requests/:requestId', authenticate, async (req, res) => {
     visibility: r.visibility,
     parentId: r.parent_id,
     parent_id: r.parent_id,
+    documentId: r.document_id,
+    document_id: r.document_id,
     createdAt: r.created_at,
     created_at: r.created_at,
     isMe: r.author_id === req.user.id,
@@ -159,7 +162,7 @@ router.post('/requests/:requestId', authenticate, commentRateLimiter, async (req
     });
   }
 
-  let { content, visibility, parentId } = parsed.data;
+  let { content, visibility, parentId, documentId } = parsed.data;
 
   // Le serveur impose la visibilité : un Fournisseur ou un Demandeur ne peut JAMAIS créer de commentaire INTERNAL
   if (role === 'vendor' || role === 'requester') {
@@ -172,9 +175,9 @@ router.post('/requests/:requestId', authenticate, commentRateLimiter, async (req
 
   await pool.query(
     `INSERT INTO request_comments (
-       id, vendor_request_id, author_id, author_role, content, visibility, parent_id, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
-    [commentId, requestId, req.user.id, role, sanitizedContent, visibility, parentId || null]
+       id, vendor_request_id, author_id, author_role, content, visibility, parent_id, document_id, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [commentId, requestId, req.user.id, role, sanitizedContent, visibility, parentId || null, documentId || null]
   );
 
   // Audit sans recopier le texte intégral sensible
@@ -182,7 +185,7 @@ router.post('/requests/:requestId', authenticate, commentRateLimiter, async (req
     action: 'COMMENT_CREATED',
     performedBy: req.user.id,
     vendorRequestId: requestId,
-    newData: { commentId, visibility, authorRole: role },
+    newData: { commentId, visibility, authorRole: role, documentId: documentId || null },
     ip: req.ip,
     userAgent: req.get('user-agent'),
   });
@@ -212,6 +215,15 @@ router.post('/requests/:requestId', authenticate, commentRateLimiter, async (req
     );
   }
 
+  // Notification temps réel dédiée aux Managers
+  emitToRooms(['role:manager', 'manager'], 'manager:comment_added', {
+    action: 'COMMENT_ADDED',
+    requestId,
+    commentId,
+    visibility,
+    timestamp: new Date().toISOString(),
+  });
+
   return res.status(201).json({
     message: 'Message envoyé avec succès.',
     comment: {
@@ -231,6 +243,8 @@ router.post('/requests/:requestId', authenticate, commentRateLimiter, async (req
       visibility,
       parentId: parentId || null,
       parent_id: parentId || null,
+      documentId: documentId || null,
+      document_id: documentId || null,
       createdAt: new Date().toISOString(),
       created_at: new Date().toISOString(),
       isMe: true,

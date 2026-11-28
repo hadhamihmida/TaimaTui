@@ -65,8 +65,15 @@ export function requireRole(...roles) {
         userAgent: req.get('user-agent'),
       });
 
-      return res.status(404).json({
-        error: { code: 'NOT_FOUND', message: 'Ressource introuvable.' },
+      // Les routes admin renvoient 404 (non-divulgation) ; les autres renvoient 403 (FORBIDDEN)
+      if (normalizedRoles.includes('admin')) {
+        return res.status(404).json({
+          error: { code: 'NOT_FOUND', message: 'Ressource introuvable.' },
+        });
+      }
+
+      return res.status(403).json({
+        error: { code: 'FORBIDDEN', message: 'Accès non autorisé pour ce rôle.' },
       });
     }
 

@@ -326,6 +326,27 @@ router.get('/requests/:id', async (req, res) => {
     [id]
   );
 
+  // Commentaires & Justifications
+  const [comments] = await pool.query(
+    `SELECT c.id, c.vendor_request_id, c.author_id, c.author_role, c.content,
+            c.visibility, c.parent_id, c.document_id, c.created_at,
+            u.full_name as author_name, u.email as author_email
+     FROM request_comments c
+     JOIN users u ON c.author_id = u.id
+     WHERE c.vendor_request_id = ?
+     ORDER BY c.created_at ASC`,
+    [id]
+  );
+
+  const enrichedDocs = docRows.map((doc) => {
+    const docComments = comments.filter((c) => c.document_id === doc.id);
+    return {
+      ...doc,
+      comments: docComments,
+      justificationComment: docComments.find((c) => c.visibility === 'EXTERNAL')?.content || null,
+    };
+  });
+
   return res.json({
     request: {
       id: request.id,
@@ -345,7 +366,8 @@ router.get('/requests/:id', async (req, res) => {
       updatedAt: request.updated_at,
     },
     profile,
-    documents: docRows,
+    documents: enrichedDocs,
+    comments,
     requester,
     invitedBy: requester ? {
       id: requester.id,
@@ -467,8 +489,8 @@ router.post('/requests/:id/status', async (req, res) => {
       message: action === 'APPROVE_L1'
         ? 'Dossier validé au niveau 1 et transmis au Manager.'
         : action === 'REQUEST_INFO'
-        ? 'Complément d\'information demandé au Fournisseur.'
-        : 'Dossier refusé.',
+          ? 'Complément d\'information demandé au Fournisseur.'
+          : 'Dossier refusé.',
       result,
     });
   } catch (err) {

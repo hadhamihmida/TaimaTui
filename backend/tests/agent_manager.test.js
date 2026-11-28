@@ -133,6 +133,12 @@ describe('Modules M4 (Agent) & M9 (Manager) Integration Tests', () => {
     expect(res.body.checklist).toBeInstanceOf(Array);
     expect(res.body.risk).toBeDefined();
     expect(res.body.risk.level).toBeDefined();
+
+    // Contrôle de complétude du profil visible dans la checklist (avertissement)
+    const completenessItem = res.body.checklist.find((c) => c.id === 'profile_completeness');
+    expect(completenessItem).toBeDefined();
+    expect(completenessItem.status).toBe('WARNING');
+    expect(completenessItem.missingFields).toContain('country');
   });
 
   it('4. Contrôle de sécurité périmètre : tentative d\'accès hors projet renvoie 404 (non 403)', async () => {
@@ -202,12 +208,42 @@ describe('Modules M4 (Agent) & M9 (Manager) Integration Tests', () => {
     expect(item.currentStep).toBe(6);
   });
 
-  it('9. M9-01 : Manager approuve définitivement en 1 clic (APPROVED, étape 7 + export ERP simulé)', async () => {
+  it('9. M9-01 : Manager approuve avec données incomplètes (refusé sans confirmation, refusé sans motif, accepté avec motif + export ERP pays dérivé)', async () => {
+    // 9a. Tentative d'approbation sans confirmation explicite -> 400 PROFILE_INCOMPLETE
+    const resNoConfirm = await request(app)
+      .post(`/api/v1/manager/requests/${testRequestId}/approve`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        version: 2,
+        comment: 'Tentative sans confirmation explicite.',
+      });
+
+    expect(resNoConfirm.status).toBe(400);
+    expect(resNoConfirm.body.error.code).toBe('PROFILE_INCOMPLETE');
+    expect(resNoConfirm.body.error.missingFields).toContain('country');
+
+    // 9b. Tentative avec confirmation mais sans motif -> 400 INCOMPLETE_REASON_REQUIRED
+    const resNoMotif = await request(app)
+      .post(`/api/v1/manager/requests/${testRequestId}/approve`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        version: 2,
+        confirmIncomplete: true,
+        comment: '',
+        incompleteReason: '',
+      });
+
+    expect(resNoMotif.status).toBe(400);
+    expect(resNoMotif.body.error.code).toBe('INCOMPLETE_REASON_REQUIRED');
+
+    // 9c. Approbation acceptée avec confirmation explicite et motif -> 200 APPROVED + export ERP
     const res = await request(app)
       .post(`/api/v1/manager/requests/${testRequestId}/approve`)
       .set('Authorization', `Bearer ${managerToken}`)
       .send({
         version: 2,
+        confirmIncomplete: true,
+        incompleteReason: 'Dérogation accordée : contrat cadre Western existant.',
         comment: 'Validation finale accordée.',
       });
 
@@ -220,6 +256,20 @@ describe('Modules M4 (Agent) & M9 (Manager) Integration Tests', () => {
     const [vendors] = await pool.query('SELECT * FROM vendor WHERE vendor_request_id = ?', [testRequestId]);
     expect(vendors.length).toBe(1);
     expect(vendors[0].vendor_name).toBe('Acme International SAS');
+
+    // Vérifier export ERP : country dérivé de l'IBAN (FR) et jamais null
+    const [erpExports] = await pool.query('SELECT * FROM erp_exports WHERE vendor_request_id = ?', [testRequestId]);
+    expect(erpExports.length).toBe(1);
+    const payload = typeof erpExports[0].payload === 'string' ? JSON.parse(erpExports[0].payload) : erpExports[0].payload;
+    expect(payload.country).toBe('FR');
+    expect(payload.country).not.toBeNull();
+
+    // Vérifier décision écrite dans audit_logs
+    const [auditRows] = await pool.query(
+      "SELECT * FROM audit_logs WHERE vendor_request_id = ? AND action = 'MANAGER_APPROVE_INCOMPLETE_PROFILE'",
+      [testRequestId]
+    );
+    expect(auditRows.length).toBeGreaterThanOrEqual(1);
   });
 
   it('10. Sécurité & Non-divulgation : Demandeur et Fournisseur ne reçoivent JAMAIS le niveau de risque ni les commentaires internes', async () => {
@@ -244,5 +294,44 @@ describe('Modules M4 (Agent) & M9 (Manager) Integration Tests', () => {
     expect(resVnd.status).toBe(200);
     expect(resVnd.body.request.risk).toBeUndefined();
     expect(resVnd.body.request.risk_score).toBeUndefined();
+  });
+
+  it('11. M9-01 : Approbation finale en 1 clic sans confirmation lorsque le profil est complet', async () => {
+    const completeReqId = `req_${crypto.randomUUID()}`;
+    await pool.query(
+      `INSERT INTO vendorrequest (id, project_id, vendor_user_id, status, current_step, version, submitted_at, agent_verified_at, agent_verified_by)
+       VALUES (?, ?, ?, 'UNDER_REVIEW', 6, 0, NOW(), NOW(), ?)`,
+      [completeReqId, westernProjectId, vendorUser.id, agentUser.id]
+    );
+
+    await pool.query(
+      `INSERT INTO vendor_profiles (
+        id, vendor_request_id, company_name, legal_form, registration_number,
+        address_line, postal_code, city, country,
+        vat_number, iban, swift_bic, account_holder,
+        contact_first_name, contact_last_name, contact_email
+      ) VALUES (?, ?, 'Complete Profile SAS', 'SAS', '987654321', '10 Rue de la Paix', '75002', 'Paris', 'FR', 'FR99887766554', 'FR7630006000011234567890189', 'BNPAFRPPXXX', 'Complete Profile SAS', 'Alice', 'Martin', 'alice@complete.com')`,
+      [`prf_${crypto.randomUUID()}`, completeReqId]
+    );
+
+    const res = await request(app)
+      .post(`/api/v1/manager/requests/${completeReqId}/approve`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        version: 0,
+        comment: 'Validation 1 clic sur dossier complet.',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.result.status).toBe('APPROVED');
+    expect(res.body.result.currentStep).toBe(7);
+    expect(res.body.incompleteDataApproved).toBe(false);
+
+    // Nettoyage
+    await pool.query('DELETE FROM erp_exports WHERE vendor_request_id = ?', [completeReqId]);
+    await pool.query('DELETE FROM request_reviews WHERE vendor_request_id = ?', [completeReqId]);
+    await pool.query('DELETE FROM vendor_profiles WHERE vendor_request_id = ?', [completeReqId]);
+    await pool.query('DELETE FROM vendorrequest WHERE id = ?', [completeReqId]);
+    await pool.query('DELETE FROM vendor WHERE vendor_request_id = ?', [completeReqId]);
   });
 });

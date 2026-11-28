@@ -64,6 +64,14 @@ export const ALLOWED_TRANSITIONS = {
       reviewDecision: 'REJECTED',
       requireComment: true,
     },
+    REQUEST_INFO: {
+      fromStatus: 'UNDER_REVIEW',
+      fromStep: 6,
+      toStatus: 'MISSING_INFORMATION',
+      toStep: 3,
+      reviewDecision: 'REQUEST_INFO',
+      requireComment: true,
+    },
     RETURN: {
       fromStatus: 'UNDER_REVIEW',
       fromStep: 6,
@@ -94,6 +102,7 @@ export async function executeTransition({
   version = null,
   ip = null,
   userAgent = null,
+  extraAuditData = null,
 }) {
   const role = (user.role || '').toLowerCase();
   const roleTransitions = ALLOWED_TRANSITIONS[role];
@@ -151,6 +160,7 @@ export async function executeTransition({
         const error = new Error('Ce dossier a été modifié par un autre utilisateur entre-temps. Veuillez recharger la page.');
         error.statusCode = 409;
         error.code = 'CONFLICT';
+        error.currentVersion = request.version;
         throw error;
       }
     }
@@ -168,11 +178,14 @@ export async function executeTransition({
       throw error;
     }
 
-    // Séparation des tâches (§5.1) : l'Agent qui a fait L1 ne peut pas être le Manager final
+    // Séparation des tâches (§5.1 & M9-01) : un Manager ne peut pas approuver un dossier qu'il a créé ou vérifié
     if (action === 'APPROVE' && role === 'manager') {
-      if (request.agent_verified_by && request.agent_verified_by === user.id) {
+      const isAgentVerifier = request.agent_verified_by && request.agent_verified_by === user.id;
+      const isCreator = (request.created_by && request.created_by === user.id) ||
+                        (request.invited_by_user_id && request.invited_by_user_id === user.id);
+      if (isAgentVerifier || isCreator) {
         const error = new Error(
-          'Séparation des tâches : l\'Agent ayant effectué la vérification de niveau 1 ne peut pas prononcer la validation finale en tant que Manager.'
+          'Séparation des tâches : un Manager ne peut pas approuver un dossier qu\'il a créé ou vérifié.'
         );
         error.statusCode = 409;
         error.code = 'DUTY_SEPARATION_VIOLATION';
@@ -276,6 +289,18 @@ export async function executeTransition({
       }
 
       // 2.a Export ERP simulé / réel (§5.3 & §6.4)
+      // Dérivation du pays si absent à partir des 2 premières lettres de l'IBAN
+      let country = (profile.country && String(profile.country).trim()) ? String(profile.country).trim() : null;
+      if (!country && profile.iban) {
+        const cleanIban = String(profile.iban).replace(/[\s-]+/g, '').toUpperCase();
+        if (cleanIban.length >= 2 && /^[A-Z]{2}/.test(cleanIban)) {
+          country = cleanIban.slice(0, 2);
+        }
+      }
+      if (!country) {
+        country = 'FR';
+      }
+
       const erpPayload = {
         requestId,
         projectCode: request.project_code,
@@ -284,7 +309,7 @@ export async function executeTransition({
         vatNumber: profile.vat_number,
         registrationNumber: profile.registration_number,
         address: `${profile.address_line || ''}, ${profile.postal_code || ''} ${profile.city || ''}`.trim(),
-        country: profile.country,
+        country,
         iban: profile.iban,
         swiftBic: profile.swift_bic,
         accountHolder: profile.account_holder,
@@ -438,6 +463,7 @@ export async function executeTransition({
           version: newVersion,
           comment,
           sapReference,
+          ...(extraAuditData || {}),
         }),
         requestId,
         user.id,
@@ -498,6 +524,23 @@ export async function executeTransition({
       version: result.version,
     }
   );
+
+  // Événements dédiés à l'espace Manager (salle role:manager / manager)
+  emitToRooms(['role:manager', 'manager'], 'manager:queue_updated', {
+    action,
+    requestId,
+    projectId: result.projectId,
+    status: result.status,
+    currentStep: result.currentStep,
+    version: result.version,
+    timestamp: new Date().toISOString(),
+  });
+
+  emitToRooms(['role:manager', 'manager'], 'manager:kpis_updated', {
+    action: 'REFRESH_KPIS',
+    requestId,
+    timestamp: new Date().toISOString(),
+  });
 
   return result;
 }

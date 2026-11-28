@@ -81,6 +81,9 @@ export function initRealtime(httpServer) {
     // Le serveur décide lui-même des salles — le client ne choisit jamais ses salles
     socket.join(`user:${user.id}`);
     socket.join(`role:${user.role}`);
+    if (user.role === 'manager') {
+      socket.join('manager');
+    }
 
     for (const projId of user.projectIds || []) {
       socket.join(`project:${projId}`);
@@ -120,6 +123,20 @@ export function emitToRooms(rooms, event, payload = {}) {
     version: payload.version !== undefined ? payload.version : null,
     commentId: payload.commentId || null,
     invitationId: payload.invitationId || null,
+    documentId: payload.documentId || payload.docId || null,
+    docId: payload.docId || payload.documentId || null,
+    format_status: payload.format_status || payload.formatStatus || null,
+    formatStatus: payload.formatStatus || payload.format_status || null,
+    content_status: payload.content_status || payload.contentStatus || null,
+    contentStatus: payload.contentStatus || payload.content_status || null,
+    summaryMessage: payload.summaryMessage || null,
+    fields: payload.fields || null,
+    warnings: payload.warnings || null,
+    blockingErrors: payload.blockingErrors || null,
+    contentDetails: payload.contentDetails || null,
+    viewers: payload.viewers || null,
+    activeViewer: payload.activeViewer || null,
+    leftUserId: payload.leftUserId || null,
     timestamp: payload.timestamp || new Date().toISOString(),
   };
 
@@ -141,4 +158,78 @@ export function emitToRole(role, event, payload = {}) {
 
 export function emitToProject(projectId, event, payload = {}) {
   emitToRooms(`project:${projectId}`, event, payload);
+}
+
+export function emitToManagers(event, payload = {}) {
+  emitToRooms(['role:manager', 'manager'], event, payload);
+}
+
+// -----------------------------------------------------------
+// Gestion de la présence viewing (« Consulté par X » avec TTL)
+// -----------------------------------------------------------
+const activeViewers = new Map(); // requestId -> Map(userId -> { id, fullName, email, timestamp, expiresAt })
+
+function cleanupExpiredViewers(requestId) {
+  if (!activeViewers.has(requestId)) return;
+  const viewers = activeViewers.get(requestId);
+  const now = Date.now();
+  for (const [uid, v] of viewers.entries()) {
+    if (new Date(v.expiresAt).getTime() <= now) {
+      viewers.delete(uid);
+    }
+  }
+  if (viewers.size === 0) {
+    activeViewers.delete(requestId);
+  }
+}
+
+export function setViewer(requestId, user, ttlSeconds = 30) {
+  if (!activeViewers.has(requestId)) {
+    activeViewers.set(requestId, new Map());
+  }
+  const viewers = activeViewers.get(requestId);
+  const now = Date.now();
+  const expiresAt = now + ttlSeconds * 1000;
+  viewers.set(user.id, {
+    id: user.id,
+    fullName: user.full_name || user.fullName || user.email,
+    email: user.email,
+    role: user.role,
+    viewingAt: new Date(now).toISOString(),
+    expiresAt: new Date(expiresAt).toISOString(),
+  });
+  cleanupExpiredViewers(requestId);
+  const list = Array.from(viewers.values());
+  emitToManagers('manager:viewing', {
+    action: 'VIEWING_UPDATED',
+    requestId,
+    viewers: list,
+    activeViewer: { id: user.id, fullName: user.full_name || user.fullName || user.email },
+    timestamp: new Date().toISOString(),
+  });
+  return list;
+}
+
+export function removeViewer(requestId, userId) {
+  if (!activeViewers.has(requestId)) return [];
+  const viewers = activeViewers.get(requestId);
+  viewers.delete(userId);
+  const list = Array.from(viewers.values());
+  emitToManagers('manager:viewing', {
+    action: 'VIEWING_LEFT',
+    requestId,
+    viewers: list,
+    leftUserId: userId,
+    timestamp: new Date().toISOString(),
+  });
+  if (viewers.size === 0) {
+    activeViewers.delete(requestId);
+  }
+  return list;
+}
+
+export function getActiveViewers(requestId) {
+  cleanupExpiredViewers(requestId);
+  if (!activeViewers.has(requestId)) return [];
+  return Array.from(activeViewers.get(requestId).values());
 }

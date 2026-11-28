@@ -2,6 +2,41 @@ import { validateIban, validateSwiftBic, validateVat, maskIban } from '../utils/
 import { calculateSimilarity, normalizeCompanyName } from '../utils/similarity.js';
 import { pool } from '../db/mysql.js';
 
+/**
+ * Calcule la liste des champs de profil manquants :
+ * pays, forme juridique, n° d'immatriculation, adresse, code postal, ville, contact.
+ */
+export function getMissingProfileFields(profile) {
+  const missing = [];
+  if (!profile?.country || !String(profile.country).trim()) {
+    missing.push('country');
+  }
+  if (!profile?.legal_form || !String(profile.legal_form).trim()) {
+    missing.push('legal_form');
+  }
+  if (!profile?.registration_number || !String(profile.registration_number).trim()) {
+    missing.push('registration_number');
+  }
+  if (!profile?.address_line || !String(profile.address_line).trim()) {
+    missing.push('address_line');
+  }
+  if (!profile?.postal_code || !String(profile.postal_code).trim()) {
+    missing.push('postal_code');
+  }
+  if (!profile?.city || !String(profile.city).trim()) {
+    missing.push('city');
+  }
+  const hasContact = Boolean(
+    (profile?.contact_first_name && String(profile.contact_first_name).trim()) ||
+    (profile?.contact_last_name && String(profile.contact_last_name).trim()) ||
+    (profile?.contact_email && String(profile.contact_email).trim())
+  );
+  if (!hasContact) {
+    missing.push('contact');
+  }
+  return missing;
+}
+
 export async function computeChecklist(request, profile, documents = []) {
   const items = [];
 
@@ -233,6 +268,64 @@ export async function computeChecklist(request, profile, documents = []) {
       label: 'Historique bancaire fournisseur',
       status: 'OK',
       message: 'Aucun changement d\'IBAN suspect détecté par rapport au référentiel existant.',
+    });
+  }
+
+  // 6. Incohérences non bloquantes issues de l'analyse documentaire (Kbis, Régularité fiscale, TVA...)
+  for (const doc of documents || []) {
+    if (doc.type === 'RIB') continue; // RIB géré spécifiquement par ocr_iban_check
+    let details = doc.content_details;
+    if (typeof details === 'string') {
+      try { details = JSON.parse(details); } catch (_e) { details = null; }
+    }
+    if (details?.warnings && Array.isArray(details.warnings) && details.warnings.length > 0) {
+      for (const warn of details.warnings) {
+        items.push({
+          id: `doc_warning_${doc.type.toLowerCase()}`,
+          label: `Avertissement document (${doc.type})`,
+          status: 'WARNING',
+          message: warn,
+          documentId: doc.id,
+        });
+      }
+    } else if (doc.content_status === 'A_VERIFIER' || doc.content_status === 'NON_CONFORME') {
+      items.push({
+        id: `doc_check_${doc.type.toLowerCase()}`,
+        label: `À vérifier (${doc.type})`,
+        status: 'WARNING',
+        message: details?.summaryMessage || `Document ${doc.type} présentant des écarts avec le profil saisi.`,
+        documentId: doc.id,
+      });
+    }
+  }
+
+  // 7. Contrôle de complétude du profil (M4-02 & M9-01)
+  const missingProfileFields = getMissingProfileFields(profile);
+  if (missingProfileFields.length > 0) {
+    const fieldLabels = {
+      country: 'pays',
+      legal_form: 'forme juridique',
+      registration_number: "n° d'immatriculation",
+      address_line: 'adresse',
+      postal_code: 'code postal',
+      city: 'ville',
+      contact: 'contact',
+    };
+    const missingLabels = missingProfileFields.map((f) => fieldLabels[f] || f);
+    items.push({
+      id: 'profile_completeness',
+      label: 'Complétude des données du profil',
+      status: 'WARNING',
+      message: `Champs obligatoires manquants dans le profil : ${missingLabels.join(', ')}.`,
+      missingFields: missingProfileFields,
+    });
+  } else {
+    items.push({
+      id: 'profile_completeness',
+      label: 'Complétude des données du profil',
+      status: 'OK',
+      message: 'Toutes les informations obligatoires du profil sont renseignées.',
+      missingFields: [],
     });
   }
 

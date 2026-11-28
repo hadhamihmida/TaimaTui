@@ -26,7 +26,7 @@ import {
   calculateSha256,
   scanFile,
 } from '../utils/fileSecurity.js';
-import { analyzeDocumentAsync, evaluateConsistency } from '../services/docAnalysis.js';
+import { analyzeDocumentAsync, evaluateConsistency, reEvaluateDocumentsForRequest } from '../services/docAnalysis.js';
 import { emitToRooms } from '../realtime.js';
 
 const router = express.Router();
@@ -242,6 +242,9 @@ router.put('/request/profile', async (req, res) => {
 
   const updatedProfile = await upsertVendorProfile(request.id, data);
 
+  // Réévaluation automatique de toutes les pièces déjà déposées avec les nouvelles données du profil (Point 4)
+  await reEvaluateDocumentsForRequest(request.id, updatedProfile, pool, req.user.id);
+
   if (request.current_step === 1) {
     await pool.query('UPDATE vendorrequest SET current_step = 2 WHERE id = ?', [request.id]);
   }
@@ -372,8 +375,8 @@ router.post(
     await pool.query(
       `INSERT INTO documents (
         id, vendor_request_id, type, file_name, stored_name, mime_type,
-        size_bytes, sha256, version, is_current, uploaded_by, uploaded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())`,
+        size_bytes, sha256, version, is_current, format_status, content_status, uploaded_by, uploaded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, 'OK', 'EN_ANALYSE', ?, NOW())`,
       [
         docId,
         request.id,
@@ -422,6 +425,8 @@ router.post(
         sizeBytes: file.size,
         version: nextVersion,
         isCurrent: true,
+        formatStatus: 'OK',
+        contentStatus: 'EN_ANALYSE',
         uploadedAt: new Date().toISOString(),
       },
     });
@@ -443,6 +448,14 @@ router.get('/request/documents/:id/download', async (req, res) => {
 
   const request = await getVendorRequestByVendorUserId(req.user.id);
   if (!request || doc.vendor_request_id !== request.id) {
+    await createAuditLog({
+      action: 'UNAUTHORIZED_DOCUMENT_ACCESS',
+      performedBy: req.user.id,
+      vendorRequestId: doc.vendor_request_id || null,
+      newData: { targetDocumentId: id, attemptedAction: 'DOWNLOAD' },
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
     return res.status(404).json({
       error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document introuvable.' },
     });
@@ -464,6 +477,49 @@ router.get('/request/documents/:id/download', async (req, res) => {
 });
 
 // -----------------------------------------------------------
+// GET /api/v1/vendor/request/documents/:id/analysis (Consultation analyse pièce)
+// -----------------------------------------------------------
+router.get('/request/documents/:id/analysis', async (req, res) => {
+  const { id } = req.params;
+
+  const doc = await getDocumentById(id);
+  const request = await getVendorRequestByVendorUserId(req.user.id);
+
+  if (!doc || !request || doc.vendor_request_id !== request.id) {
+    await createAuditLog({
+      action: 'UNAUTHORIZED_DOCUMENT_ANALYSIS_ACCESS',
+      performedBy: req.user.id,
+      vendorRequestId: doc?.vendor_request_id || null,
+      newData: { targetDocumentId: id, attemptedAction: 'VIEW_ANALYSIS' },
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+    return res.status(404).json({
+      error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document introuvable.' },
+    });
+  }
+
+  let details = doc.content_details;
+  if (typeof details === 'string') {
+    try {
+      details = JSON.parse(details);
+    } catch (_e) {
+      details = null;
+    }
+  }
+
+  return res.json({
+    documentId: doc.id,
+    type: doc.type,
+    fileName: doc.file_name,
+    formatStatus: doc.format_status,
+    contentStatus: doc.content_status,
+    contentDetails: details,
+    analyzedAt: doc.analyzed_at,
+  });
+});
+
+// -----------------------------------------------------------
 // DELETE /api/v1/vendor/request/documents/:id
 // -----------------------------------------------------------
 router.delete('/request/documents/:id', async (req, res) => {
@@ -478,6 +534,14 @@ router.delete('/request/documents/:id', async (req, res) => {
 
   const request = await getVendorRequestByVendorUserId(req.user.id);
   if (!request || doc.vendor_request_id !== request.id) {
+    await createAuditLog({
+      action: 'UNAUTHORIZED_DOCUMENT_ACCESS',
+      performedBy: req.user.id,
+      vendorRequestId: doc.vendor_request_id || null,
+      newData: { targetDocumentId: id, attemptedAction: 'DELETE' },
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
     return res.status(404).json({
       error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document introuvable.' },
     });
@@ -573,13 +637,33 @@ router.post('/request/submit', async (req, res) => {
     });
   }
 
-  // Contrôle de cohérence automatique entre formulaire et pièces déposées (Pillar D)
-  const consistency = evaluateConsistency(profile, documents);
-  if (!consistency.canSubmit) {
-    return res.status(400).json({
+  // Récupération à jour des documents en base pour vérifier les statuts d'analyse récents
+  const [currentDocs] = await pool.query(
+    'SELECT * FROM documents WHERE vendor_request_id = ? AND is_current = TRUE',
+    [request.id]
+  );
+
+  // Si l'analyse d'une pièce obligatoire est encore EN_ANALYSE, la soumission est bloquée temporairement (409)
+  const pendingAnalysisDoc = currentDocs.find(
+    (d) => MANDATORY_DOC_TYPES.includes(d.type) && d.content_status === 'EN_ANALYSE'
+  );
+  if (pendingAnalysisDoc) {
+    return res.status(409).json({
       error: {
-        code: 'CONSISTENCY_ERROR',
+        code: 'DOCUMENT_ANALYSIS_IN_PROGRESS',
+        message: "L'analyse des pièces justificatives est en cours, veuillez patienter avant de soumettre.",
+      },
+    });
+  }
+
+  // Contrôle de cohérence automatique entre formulaire et pièces déposées (Pillar D - Point 6)
+  const consistency = evaluateConsistency(profile, currentDocs);
+  if (!consistency.canSubmit) {
+    return res.status(409).json({
+      error: {
+        code: 'DOCUMENT_CONTENT_BLOCKING',
         message: consistency.blockingErrors.join(' '),
+        reasons: consistency.blockingErrors,
         details: consistency.checks,
       },
     });
@@ -604,6 +688,22 @@ router.post('/request/submit', async (req, res) => {
     requestId: request.id,
     projectId: request.project_id,
     version: (request.version || 0) + 1,
+  });
+
+  // Événements spécifiques Manager
+  emitToRooms(['role:manager', 'manager'], 'manager:queue_updated', {
+    action: 'SUBMITTED',
+    requestId: request.id,
+    projectId: request.project_id,
+    version: (request.version || 0) + 1,
+    status: 'PENDING',
+    currentStep: 4,
+    timestamp: new Date().toISOString(),
+  });
+  emitToRooms(['role:manager', 'manager'], 'manager:kpis_updated', {
+    action: 'REFRESH_KPIS',
+    requestId: request.id,
+    timestamp: new Date().toISOString(),
   });
 
   await createAuditLog({
